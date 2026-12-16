@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { risingSpikes } from "@/lib/scanner/watch";
-import { foldBins, levelRow, ValleyFloor } from "@/lib/scanner/valley";
+import { foldBins, frameSignature, levelRow, ValleyFloor } from "@/lib/scanner/valley";
 
 /**
- * The spectrum as a valley. Each row is one measured spectrum; rows drift back
- * into the distance as time passes. Height is strength above this window's floor.
- * A gold column rises only where risingSpikes found a key-up in the same bins.
- * Nothing here is drawn that the receiver did not hand us.
+ * The spectrum as a valley. Every row is one fresh measurement from the receiver
+ * (several frames inside one slot are max-combined). Rows only advance when the
+ * receiver actually sends something new; if it stalls, a dark gap row is written
+ * instead, so a frozen frame can never become a mountain range. Height is strength
+ * above this window's floor. A gold column marks a detected rise: a bin that rose
+ * out of its own baseline in the same measurement. That is all it claims.
+ *
+ * Governing rule (Astra, Dec 15 2026): every visible feature must answer
+ * "what measurement put that there?"
  */
 
 const COLS = 512;
 const ROWS = 128;
-const ROW_MS = 100;
+const SLOT_MS = 100;
+const STALL_MS = 600;
 const WIDTH = 10;
 const DEPTH = 7;
 const AMP = 1.7;
@@ -30,7 +36,8 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
   const hostRef = useRef<HTMLDivElement>(null);
   const tuneRef = useRef({ centerHz, bandwidthHz, offsetHz });
   const [backend, setBackend] = useState<Backend>("starting");
-  const [keyups, setKeyups] = useState(0);
+  const [rises, setRises] = useState(0);
+  const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
     tuneRef.current = { centerHz, bandwidthHz, offsetHz };
@@ -47,7 +54,6 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       const T = await import("three/tsl");
       if (disposed) return;
 
-      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
       const renderer = new THREE.WebGPURenderer({ antialias: true, alpha: false });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       try {
@@ -75,13 +81,13 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 60);
       const look = new THREE.Vector3(0, 0.1, -1.4);
 
-      // History of measured rows, one byte per bin. The newest row is at `head`.
-      const history = new Uint8Array(COLS * ROWS);
+      // Two bytes per bin: R = height, G = 255 when measured, 0 when no data (gap or reset).
+      const history = new Uint8Array(COLS * ROWS * 2);
       const tex = new THREE.DataTexture(
         history,
         COLS,
         ROWS,
-        THREE.RedFormat,
+        THREE.RGFormat,
         THREE.UnsignedByteType,
       );
       tex.magFilter = THREE.LinearFilter;
@@ -95,11 +101,18 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       const age = T.uv().y;
       const rowV = T.fract(uHead.sub(age.mul(1 - 1 / ROWS)));
       const at = T.vec2(T.uv().x, rowV);
-      const levelV = T.texture(tex, at).level(T.int(0)).r;
-      const levelF = T.texture(tex, at).r;
+      const sampleV = T.texture(tex, at).level(T.int(0));
+      const sampleF = T.texture(tex, at);
+      const measuredV = T.step(0.5, sampleV.g);
+      const levelF = sampleF.r;
+      const measuredF = T.smoothstep(0.35, 0.65, sampleF.g);
 
       const ground = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-      ground.positionNode = T.vec3(T.positionLocal.x, T.positionLocal.y, levelV.mul(uAmp));
+      ground.positionNode = T.vec3(
+        T.positionLocal.x,
+        T.positionLocal.y,
+        sampleV.r.mul(uAmp).mul(measuredV),
+      );
       const deep = T.color(bgHex);
       const teal = T.color("#14566a");
       const gold = T.color(goldHex);
@@ -111,8 +124,11 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
         .mul(T.smoothstep(0.05, 0.2, levelF))
         .mul(0.22);
       const lanes = T.smoothstep(0.985, 1.0, T.fract(T.uv().x.mul(20))).mul(0.06);
+      // Where nothing was measured: a faint hatch, never a height.
+      const hatch = T.step(0.5, T.fract(T.uv().x.mul(160).add(T.uv().y.mul(90)))).mul(0.05);
+      const nodata = T.color("#2a3440").mul(hatch.add(0.12));
       const fade = T.float(1).sub(age.mul(0.7));
-      ground.colorNode = tint.add(contour).add(lanes).mul(fade);
+      ground.colorNode = T.mix(nodata, tint.add(contour).add(lanes), measuredF).mul(fade);
 
       const terrain = new THREE.Mesh(
         new THREE.PlaneGeometry(WIDTH, DEPTH, COLS - 1, ROWS - 1),
@@ -121,7 +137,7 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       terrain.rotation.x = -Math.PI / 2;
       scene.add(terrain);
 
-      // The tuned frequency: a thin gold lane down the valley.
+      // The tuned frequency: a thin lane down the valley.
       const laneMat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false });
       laneMat.colorNode = T.color(fgHex);
       laneMat.opacityNode = T.float(0.55).mul(T.float(1).sub(T.uv().y.mul(0.85)));
@@ -130,7 +146,7 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       lane.position.y = 0.004;
       scene.add(lane);
 
-      // Key-up columns. Each one is born at the front edge and rides its row into the past.
+      // Detected rises. Each column belongs to the row it was measured in and recedes with it.
       const beamGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 10, 1, true);
       beamGeo.translate(0, 0.5, 0);
       const beams = Array.from({ length: BEACONS }, () => {
@@ -145,17 +161,44 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
         const mesh = new THREE.Mesh(beamGeo, mat);
         mesh.visible = false;
         scene.add(mesh);
-        return { mesh, glow, hz: 0, born: 0, height: 1 };
+        return { mesh, glow, hz: 0, row: 0, bornAt: 0, height: 1 };
       });
       let nextBeam = 0;
 
-      const floor = new ValleyFloor();
+      let floor = new ValleyFloor();
       const row = new Uint8Array(COLS);
+      let pending: Float32Array | null = null;
+      let rowsWritten = 0;
       let head = 0;
       let baseline: Float32Array | null = null;
-      let lastRow = 0;
+      let lastSig = Number.NaN;
+      let lastFresh = 0;
+      let slotStart = 0;
+      let windowKey = "";
       let count = 0;
       let lastCount = 0;
+      let wasStalled = false;
+
+      const writeRow = (measured: boolean) => {
+        head = (head + 1) % ROWS;
+        rowsWritten += 1;
+        const base = head * COLS * 2;
+        for (let i = 0; i < COLS; i++) {
+          history[base + i * 2] = measured ? row[i] : 0;
+          history[base + i * 2 + 1] = measured ? 255 : 0;
+        }
+        tex.needsUpdate = true;
+        uHead.value = (head + 0.5) / ROWS;
+      };
+
+      const resetHistory = () => {
+        history.fill(0);
+        tex.needsUpdate = true;
+        floor = new ValleyFloor();
+        baseline = null;
+        pending = null;
+        for (const b of beams) b.mesh.visible = false;
+      };
 
       const resize = () => {
         const w = host.clientWidth;
@@ -178,7 +221,7 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       observer.observe(host);
       resize();
 
-      // Gentle drag to look around; no library needed for this much.
+      // Drag to look around. The camera never moves on its own.
       let yaw = 0;
       let pitch = 0;
       let drag: { x: number; y: number; yaw: number; pitch: number } | null = null;
@@ -201,68 +244,94 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       el.addEventListener("pointercancel", up);
 
       const xOf = (hz: number, center: number, bw: number) => ((hz - center) / bw) * WIDTH;
-      const rowsPerSecond = 1000 / ROW_MS;
-      const travel = DEPTH / (ROWS / rowsPerSecond);
+      const rowDepth = DEPTH / ROWS;
 
       renderer.setAnimationLoop((now: number) => {
         const { centerHz: center, bandwidthHz: bw, offsetHz: off } = tuneRef.current;
         const bins = binsRef.current;
 
-        if (bins && bins.length >= 16 && now - lastRow >= ROW_MS) {
-          lastRow = now;
-          const folded = foldBins(bins, COLS);
-          floor.observe(folded);
-          levelRow(folded, floor, row);
-          head = (head + 1) % ROWS;
-          history.set(row, head * COLS);
-          tex.needsUpdate = true;
-          uHead.value = (head + 0.5) / ROWS;
+        // A new frequency window means the old rows describe somewhere else.
+        const key = `${center}:${bw}`;
+        if (key !== windowKey) {
+          windowKey = key;
+          resetHistory();
+          lastSig = Number.NaN;
+        }
 
-          if (bw > 0) {
-            const found = risingSpikes(bins, baseline, center, bw, 9);
-            baseline = found.baseline;
-            for (const spike of found.spikes.slice(0, 3)) {
-              const recent = beams.some(
-                (b) => b.mesh.visible && Math.abs(b.hz - spike.hz) < 12_500 && now - b.born < 1500,
-              );
-              if (recent) continue;
-              const beam = beams[nextBeam];
-              nextBeam = (nextBeam + 1) % BEACONS;
-              beam.hz = spike.hz;
-              beam.born = now;
-              beam.height = 0.5 + Math.min(1, spike.rise / 30) * 1.9;
-              beam.mesh.visible = true;
-              count += 1;
+        // Only a frame whose contents changed counts as a new measurement.
+        if (bins && bins.length >= 16) {
+          const sig = frameSignature(bins);
+          if (sig !== lastSig) {
+            lastSig = sig;
+            lastFresh = now;
+            const folded = foldBins(bins, COLS);
+            if (!pending) pending = folded;
+            else for (let i = 0; i < COLS; i++) pending[i] = Math.max(pending[i], folded[i]);
+
+            if (bw > 0) {
+              const found = risingSpikes(bins, baseline, center, bw, 9);
+              baseline = found.baseline;
+              for (const spike of found.spikes.slice(0, 3)) {
+                const recent = beams.some(
+                  (b) =>
+                    b.mesh.visible && Math.abs(b.hz - spike.hz) < 12_500 && now - b.bornAt < 1500,
+                );
+                if (recent) continue;
+                const beam = beams[nextBeam];
+                nextBeam = (nextBeam + 1) % BEACONS;
+                beam.hz = spike.hz;
+                beam.row = rowsWritten + 1;
+                beam.bornAt = now;
+                beam.height = 0.5 + Math.min(1, spike.rise / 30) * 1.9;
+                beam.mesh.visible = true;
+                count += 1;
+              }
             }
           }
         }
 
+        if (now - slotStart >= SLOT_MS) {
+          slotStart = now;
+          if (pending) {
+            floor.observe(pending);
+            levelRow(pending, floor, row);
+            writeRow(true);
+            pending = null;
+          } else if (lastFresh > 0 && now - lastFresh > STALL_MS) {
+            writeRow(false);
+          }
+        }
+
+        const isStalled = lastFresh > 0 && now - lastFresh > STALL_MS;
+        if (isStalled !== wasStalled) {
+          wasStalled = isStalled;
+          setStalled(isStalled);
+        }
+
         for (const beam of beams) {
           if (!beam.mesh.visible) continue;
-          const secs = (now - beam.born) / 1000;
-          const z = DEPTH / 2 - secs * travel;
-          if (z < -DEPTH / 2 || bw <= 0) {
+          const rowsOld = rowsWritten - beam.row;
+          const z = DEPTH / 2 - Math.max(0, rowsOld) * rowDepth;
+          if (rowsOld >= ROWS || bw <= 0) {
             beam.mesh.visible = false;
             continue;
           }
           beam.mesh.position.set(xOf(beam.hz, center, bw), 0, z);
           beam.mesh.scale.set(1, beam.height, 1);
-          const rise = Math.min(1, secs * 4);
-          beam.glow.value = 0.95 * rise * Math.max(0, 1 - secs / (ROWS / rowsPerSecond));
+          const rise = Math.min(1, (now - beam.bornAt) / 250);
+          beam.glow.value = 0.95 * rise * Math.max(0, 1 - rowsOld / ROWS);
         }
 
         lane.position.x = bw > 0 ? (off / bw) * WIDTH : 0;
 
-        const drift = reduceMotion ? 0 : Math.sin(now / 9000) * 0.12;
         const r = 6.4;
-        const a = yaw + drift;
-        camera.position.set(Math.sin(a) * r, 2.3 + pitch * 4, Math.cos(a) * r - 0.4);
+        camera.position.set(Math.sin(yaw) * r, 2.3 + pitch * 4, Math.cos(yaw) * r - 0.4);
         camera.lookAt(look);
         renderer.render(scene, camera);
 
         if (count !== lastCount) {
           lastCount = count;
-          setKeyups(count);
+          setRises(count);
         }
       });
 
@@ -301,7 +370,7 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
           ref={hostRef}
           className="relative h-72 w-full cursor-grab overflow-hidden rounded-xl border border-muted/30 bg-bg active:cursor-grabbing"
           role="img"
-          aria-label="Spectrum valley: signal strength over frequency, with time receding into the distance"
+          aria-label="Spectrum valley: signal strength over frequency, older measurements receding into the distance"
         />
         {backend === "none" ? (
           <p className="absolute inset-0 grid place-items-center text-sm text-muted">
@@ -323,13 +392,15 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
               : backend === "starting"
                 ? "…"
                 : ""}
-          {keyups > 0 ? ` · ${keyups} key-up${keyups === 1 ? "" : "s"} seen` : ""}
+          {rises > 0 ? ` · ${rises} detected rise${rises === 1 ? "" : "s"}` : ""}
+          {stalled ? <span className="text-gold"> · no new data from the receiver</span> : null}
         </div>
       </div>
       <figcaption className="mt-2 text-xs text-muted">
-        Height is strength above this window&apos;s floor. Near is now; far is about thirteen
-        seconds ago. A gold column means the spectrum rose out of its own baseline there. Drag to
-        look around.
+        Each row is one measurement; older rows recede. Height is strength above this window&apos;s
+        floor. Hatched rows mean the receiver sent nothing new. A gold column marks a detected rise
+        out of the baseline, not proof of a transmitter. Changing the window starts a fresh valley.
+        Drag to look around.
       </figcaption>
     </figure>
   );

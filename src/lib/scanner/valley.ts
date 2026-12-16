@@ -50,3 +50,19 @@ export function levelRow(row: Float32Array, floor: ValleyFloor, out: Uint8Array)
     out[i] = Math.round(Math.max(0, Math.min(1, t)) * 255);
   }
 }
+
+/**
+ * A cheap fingerprint of a frame's contents. Receivers may hand back the same
+ * array object every time, so "is this new?" has to be asked of the values.
+ * Two frames with identical contents are one measurement, not two.
+ */
+export function frameSignature(bins: Float32Array): number {
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < bins.length; i++) {
+    const v = Number.isFinite(bins[i]) ? bins[i] : 0;
+    a += v;
+    b += v * ((i % 97) + 1);
+  }
+  return a * 1.000_003 + b;
+}

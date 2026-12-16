@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { frameSignature } from "@/lib/scanner/valley";
 
 export function Waterfall({
   binsRef,
@@ -17,12 +18,17 @@ export function Waterfall({
     const rows: Float32Array[] = [];
     let frame = 0;
     let lastRow = 0;
+    let lastSig = Number.NaN;
     const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
       const bins = binsRef.current;
       if (!bins || bins.length < 8) return;
-      // The USB ear reuses one array, so keep a copy, and only one row per 120 ms.
+      // A row is one new measurement. The USB ear reuses one array, so compare
+      // contents, keep a copy, and never repeat a frozen frame as history.
       if (now - lastRow < 120) return;
+      const sig = frameSignature(bins);
+      if (sig === lastSig) return;
+      lastSig = sig;
       lastRow = now;
       rows.push(Float32Array.from(bins));
       if (rows.length > 72) rows.shift();
