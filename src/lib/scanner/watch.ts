@@ -57,7 +57,8 @@ export function risingSpikes(
 
 export function dbAt(bins: Float32Array, centerHz: number, bandwidthHz: number, hz: number) {
   if (!bins.length || bandwidthHz <= 0) return Number.NEGATIVE_INFINITY;
-  const index = Math.round(((hz - (centerHz - bandwidthHz / 2)) / bandwidthHz) * bins.length);
+  // Bin i covers [i, i + 1) of the window; risingSpikes reports its center (i + 0.5). Floor, not round.
+  const index = Math.floor(((hz - (centerHz - bandwidthHz / 2)) / bandwidthHz) * bins.length);
   const clamped = Math.max(0, Math.min(bins.length - 1, index));
   return bins[clamped];
 }

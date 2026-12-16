@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createObservation, type Observation } from "./observation.ts";
-import { emptyWatch, watchSpectrum, type WatchState } from "./watch.ts";
+import { dbAt, emptyWatch, risingSpikes, watchSpectrum, type WatchState } from "./watch.ts";
 
 const quiet = () => new Float32Array(64).fill(-100);
 
@@ -148,4 +148,36 @@ test("voice with short pauses is one key-up, not one per syllable", () => {
 test("a one-frame blip is not logged", () => {
   const events = run([...quietFrames(20), -75, ...quietFrames(20)], 10);
   assert.deepEqual(events, []);
+});
+
+test("dbAt reads the same bin risingSpikes reported", () => {
+  const center = 146_000_000;
+  const width = 1_024_000;
+  for (const i of [1, 20, 500, 1022]) {
+    const bins = new Float32Array(1024).fill(-100);
+    bins[i] = -40;
+    const base = new Float32Array(1024).fill(-100);
+    const spike = risingSpikes(bins, base, center, width, 10).spikes[0];
+    assert.equal(spike.index, i);
+    assert.equal(dbAt(bins, center, width, spike.hz), -40, `bin ${i}`);
+  }
+});
+
+test("a one-bin signal stays held while it is up", () => {
+  const narrow = () => {
+    const bins = quiet();
+    bins[20] = 30;
+    return bins;
+  };
+  let state: WatchState = emptyWatch();
+  let t = 0;
+  for (let seq = 0; seq < 5; seq++) state = watchSpectrum(state, obs(seq, quiet(), (t += 100)), 10, t).state;
+  const events: string[] = [];
+  for (let seq = 5; seq < 45; seq++) {
+    const result = watchSpectrum(state, obs(seq, narrow(), (t += 100)), 10, t);
+    state = result.state;
+    events.push(result.event);
+  }
+  assert.ok(events.includes("rise"));
+  assert.ok(!events.includes("release"), "released while the carrier was still up");
 });
