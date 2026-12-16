@@ -118,7 +118,7 @@ export function PartnerPanel({ picture, heardAt, offline }: { picture: AirPictur
 
   return (
     <div className="min-w-0 rounded-2xl border border-muted/30 bg-surface p-4">
-      <h2 className="text-xs tracking-widest text-gold">PARTNER</h2>
+      <h2 className="font-display text-xl text-fg">Partner</h2>
       <p className="mt-2 text-sm text-muted">
         The partner watches the stops, not the raw air. Use a free OpenRouter model, or a model running in Ollama on this computer. Neither choice sends the air anywhere.
       </p>

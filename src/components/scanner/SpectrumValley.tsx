@@ -368,7 +368,7 @@ export function SpectrumValley({ binsRef, centerHz, bandwidthHz, offsetHz }: Pro
       <div className="relative">
         <div
           ref={hostRef}
-          className="relative h-72 w-full cursor-grab overflow-hidden rounded-xl border border-muted/30 bg-bg active:cursor-grabbing"
+          className="relative h-[clamp(18rem,52vh,34rem)] w-full cursor-grab overflow-hidden rounded-xl border border-muted/30 bg-bg active:cursor-grabbing"
           role="img"
           aria-label="Spectrum valley: signal strength over frequency, older measurements receding into the distance"
         />

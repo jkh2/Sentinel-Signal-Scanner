@@ -436,86 +436,168 @@ export function ScannerApp() {
       ? Math.max(0, Math.min(1, (smeter + 120) / 90))
       : 0;
 
+  const tuneTo = (hz: number, called: string, itemMode: LocalMode) => {
+    setTune(mhzText(hz));
+    setHeard(called);
+    setLocalMode(itemMode);
+    if (earRef.current) {
+      void earRef.current.setFrequency(hz);
+      earRef.current.setMode(itemMode);
+      centerRef.current = hz;
+      bandwidthRef.current = SAMPLE_RATE;
+      setCenterHz(hz);
+      setOffsetHz(0);
+      setBandwidthHz(SAMPLE_RATE);
+    } else {
+      retune(mhzText(hz));
+    }
+  };
+  const stalled = status === "Picture stalled";
+  const receiverText = localOn ? "USB stick on this computer" : place ? `${name} · ${place}` : "No receiver open";
+  const meterText =
+    localOn && Number.isFinite(smeter)
+      ? `${smeter.toFixed(0)} dB center lift over the window`
+      : Number.isFinite(smeter)
+        ? `${smeter.toFixed(0)} dB S-meter from ${name}`
+        : "No meter yet";
+  const card2 = "rounded-2xl border border-line bg-surface p-5";
+  const drawer = "rounded-2xl border border-line bg-surface";
+  const summary = "flex min-h-12 cursor-pointer items-center gap-3 px-5 py-3 font-medium text-fg";
+
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 overflow-x-hidden px-4 py-6">
-      <header className="flex items-center gap-4">
-        <img src={markUrl} alt="" className="h-14 w-14 rounded-xl" />
-        <div>
-          <p className="font-display text-2xl text-gold">Sentinel Signal Scanner</p>
-          <p className="text-sm text-muted">Live air from a remote receiver, or from a USB stick on this computer.</p>
-        </div>
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-4 overflow-x-hidden px-4 py-5">
+      <header className="flex flex-wrap items-center gap-3">
+        <img src={markUrl} alt="" className="h-10 w-10 rounded-lg" />
+        <h1 className="font-display text-2xl text-fg">Signal Scanner</h1>
+        <span className="flex-1" />
+        <span className={`pill ${localOn ? "pill-live" : place ? "pill-remote" : ""}`}>
+          <span className="dot" aria-hidden="true" />
+          {receiverText}
+        </span>
+        <span className="pill">{offline ? "Offline" : "Online"}</span>
       </header>
       <OfflineStatus offline={offline} />
 
-      <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside className={`flex flex-col gap-3 rounded-2xl border border-muted/30 bg-surface p-4 ${offline ? "max-lg:hidden" : ""}`}>
-          <h2 className="text-xs tracking-widest text-gold">REMOTE RECEIVERS</h2>
-          {RECEIVERS.map((item) => (
-            <button
-              key={item.id}
-              disabled={offline}
-              type="button"
-              onClick={() => {
-                setReceiverId(item.id);
-                void listen(item);
-              }}
-              className={`min-h-11 rounded-xl border px-3 py-2 text-left disabled:opacity-50 ${
-                item.id === card.id ? "border-gold bg-bg" : "border-muted/30"
-              }`}
-            >
-              <span className="block text-fg">{item.name}</span>
-              <span className="block text-sm text-muted">
-                {item.where}. {item.note}
-              </span>
-            </button>
-          ))}
-          {offline ? (
-            <p className="text-sm text-muted">Connect to the internet to use remote receivers.</p>
-          ) : (
-            <>
-              <a href={card.page} className="text-sm text-gold underline" target="_blank" rel="noreferrer">
-                Open {card.name} in its own page
-              </a>
-              <p className="text-sm text-muted">You hear their antenna. Disconnect when you leave. One listener slot.</p>
-            </>
-          )}
-        </aside>
-
-        <section className="flex min-w-0 flex-col gap-4">
-          <TallyBoard
-            activity={activity}
-            ear={localOn ? "USB stick on this computer" : place ? `${name}, ${place}` : "No receiver open"}
-            onListen={(hz, called) => {
-              setHeard(called);
-              if (earRef.current) {
-                earRef.current.setFrequency(hz).catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not tune there."));
-                earRef.current.setMode(modeForHz(hz));
-                centerRef.current = hz;
-                setCenterHz(hz);
-                setOffsetHz(0);
-              } else {
-                retune(mhzText(hz));
-              }
-              setTune(mhzText(hz));
-            }}
-            onPin={(hz, called) => addFavorite(hz, called)}
-          />
-          <div className="rounded-2xl border border-muted/30 bg-surface p-4">
-            <p className="text-sm text-muted">
+      <section className="hero" aria-label="Live spectrum">
+        <div className="flex flex-wrap items-start justify-between gap-4 px-5 pt-5">
+          <div className="min-w-0">
+            <p className={`text-sm ${stalled ? "text-amber" : "text-muted"}`} role="status">
               {status}
-              {place ? ` · ${place}` : ""}
               {clients ? ` · ${clients} listeners` : ""}
             </p>
-            <p className="font-mono text-5xl text-gold tabular-nums">{mhzText(tuned)}</p>
-            <p className="text-sm text-muted">MHz · {heard || name} · {mod.toUpperCase()}</p>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-bg" aria-hidden="true">
-              <div className="h-full bg-gold" style={{ width: `${meter * 100}%` }} />
-            </div>
-            <p className="mt-1 text-sm text-muted">
-              {localOn && Number.isFinite(smeter) ? `${smeter.toFixed(0)} dB over the window` : Number.isFinite(smeter) ? `${smeter.toFixed(0)} dB` : "No meter yet"}
+            <p className="font-mono text-5xl leading-none tracking-tight text-fg tabular-nums sm:text-6xl">
+              {mhzText(tuned)}
+              <span className="ml-2 text-xl text-muted">MHz</span>
             </p>
+            <p className="mt-2 text-fg">
+              {heard || name} · <span className="text-gold">{mod.toUpperCase()}</span>
+            </p>
+            <div className="mt-3 h-1.5 w-64 max-w-full overflow-hidden rounded-full bg-bg" aria-hidden="true">
+              <div className="h-full rounded-full bg-gradient-to-r from-teal to-gold" style={{ width: `${meter * 100}%` }} />
+            </div>
+            <p className="mt-1 text-sm text-muted">{meterText}</p>
           </div>
+          <div className="seg" role="group" aria-label="Spectrum view">
+            {(["valley", "flat"] as const).map((item) => (
+              <button key={item} type="button" aria-pressed={view === item} className={view === item ? "on" : ""} onClick={() => setView(item)}>
+                {item === "valley" ? "Valley" : "Flat"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="p-3">
+          {view === "valley" ? (
+            <SpectrumValley binsRef={binsRef} centerHz={centerHz} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          ) : (
+            <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          )}
+        </div>
+      </section>
 
+      {error ? <p className="rounded-xl border border-amber/60 bg-surface px-4 py-3 text-sm text-fg">{error}</p> : null}
+
+      <div className="flex flex-wrap items-end gap-2">
+        <button type="button" className="btn btn-gold" onClick={() => void watchKeys()}>
+          {scanning ? "Hold" : "Watch for key-ups"}
+        </button>
+        <button type="button" className="btn" onClick={() => void scanSaved()}>
+          {scanning ? "Hold" : "Scan favorites"}
+        </button>
+        <button type="button" className="btn" onClick={() => addFavorite(tuned, heard)}>
+          Save this
+        </button>
+        <div className="seg" role="group" aria-label="Mode">
+          {MODES.map((item) => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={item === mod}
+              className={item === mod ? "on" : ""}
+              onClick={() => {
+                setMod(item);
+                rxRef.current?.tune(rxRef.current.offsetHz, item);
+                if (item === "nfm" || item === "am" || item === "wfm") {
+                  setLocalMode(item);
+                  earRef.current?.setMode(item);
+                }
+              }}
+            >
+              {item.toUpperCase()}
+            </button>
+          ))}
+        </div>
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (localOn) void nudgeStick();
+            else retune(tune);
+          }}
+        >
+          <label className="sr-only" htmlFor="tune-mhz">
+            Tune, MHz
+          </label>
+          <input
+            id="tune-mhz"
+            value={tune}
+            onChange={(event) => setTune(event.target.value)}
+            inputMode="decimal"
+            placeholder="MHz"
+            className="min-h-11 w-32 rounded-xl border border-line bg-bg px-3 font-mono text-fg"
+          />
+          <button type="submit" className="btn">
+            Tune
+          </button>
+        </form>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <TallyBoard
+          activity={activity}
+          ear={receiverText}
+          onListen={(hz, called) => {
+            setHeard(called);
+            if (earRef.current) {
+              earRef.current.setFrequency(hz).catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not tune there."));
+              earRef.current.setMode(modeForHz(hz));
+              centerRef.current = hz;
+              setCenterHz(hz);
+              setOffsetHz(0);
+            } else {
+              retune(mhzText(hz));
+            }
+            setTune(mhzText(hz));
+          }}
+          onPin={(hz, called) => addFavorite(hz, called)}
+        />
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className={card2}>
+            <h2 className="font-display text-xl text-fg">Weather alerts</h2>
+            <p className="mt-2 text-sm text-fg">Decoder not built yet.</p>
+            <p className="mt-1 text-sm text-muted">
+              Nothing is being checked for alerts. NOAA Weather Radio for the San Luis Valley is 162.475. Tune there to hear it.
+            </p>
+          </section>
           <PartnerPanel
             offline={offline}
             heardAt={activity[0]?.t ?? 0}
@@ -529,104 +611,49 @@ export function ScannerApp() {
               recent: activity.slice(0, 5).map((hit) => `${clock(hit.t)} ${mhzText(hit.hz)} ${hit.name}`),
             }}
           />
+        </div>
+      </div>
 
-          <div className="flex gap-2 text-sm" role="group" aria-label="Spectrum view">
-            {(["valley", "flat"] as const).map((item) => (
+      <details className={drawer} open={!localOn && !place}>
+        <summary className={summary}>
+          Remote receivers
+          <span className="flex-1 text-right text-sm font-normal text-muted">{offline ? "Need internet" : `${RECEIVERS.length} public stations`}</span>
+        </summary>
+        <div className="flex flex-col gap-3 border-t border-line px-5 py-4">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {RECEIVERS.map((item) => (
               <button
-                key={item}
+                key={item.id}
+                disabled={offline}
                 type="button"
-                aria-pressed={view === item}
-                className={`min-h-9 rounded-lg border px-3 ${view === item ? "border-gold text-gold" : "border-muted/30 text-muted"}`}
-                onClick={() => setView(item)}
-              >
-                {item === "valley" ? "Valley" : "Flat"}
-              </button>
-            ))}
-          </div>
-          {view === "valley" ? (
-            <SpectrumValley binsRef={binsRef} centerHz={centerHz} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
-          ) : (
-            <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
-          )}
-
-          {error ? <p className="rounded-xl border border-gold/50 bg-surface px-3 py-2 text-sm text-fg">{error}</p> : null}
-
-          <div className="flex flex-wrap gap-2">
-            {MODES.map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={`min-h-11 rounded-xl border px-3 ${item === mod ? "border-gold text-gold" : "border-muted/30 text-fg"}`}
                 onClick={() => {
-                  setMod(item);
-                  rxRef.current?.tune(rxRef.current.offsetHz, item);
-                  if (item === "nfm" || item === "am" || item === "wfm") {
-                    setLocalMode(item);
-                    earRef.current?.setMode(item);
-                  }
+                  setReceiverId(item.id);
+                  void listen(item);
                 }}
+                className={`min-h-11 rounded-xl border px-3 py-2 text-left disabled:opacity-50 ${item.id === card.id ? "border-gold bg-bg" : "border-line"}`}
               >
-                {item.toUpperCase()}
+                <span className="block text-fg">{item.name}</span>
+                <span className="block text-sm text-muted">
+                  {item.where}. {item.note}
+                </span>
               </button>
             ))}
-            <button
-              type="button"
-              className="min-h-11 rounded-xl bg-gold px-4 text-bg"
-              onClick={() => void watchKeys()}
-            >
-              {scanning ? "Hold" : "Watch for key-ups"}
-            </button>
-            <button type="button" className="min-h-11 rounded-xl border border-muted/30 px-4 text-fg" onClick={() => void scanSaved()}>
-              {scanning ? "Hold" : "Scan favorites"}
-            </button>
-            <button type="button" className="min-h-11 rounded-xl border border-gold px-4 text-gold" onClick={() => addFavorite(tuned, heard)}>
-              Save this
-            </button>
           </div>
-
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Key-up rise {lift} dB. Higher ignores weak spikes.
-            <input type="range" min={6} max={24} value={lift} onChange={(event) => setLift(Number(event.target.value))} />
-          </label>
-
-          <label className="flex flex-col gap-1 text-sm text-muted">
-            Remote squelch {squelch} dB. Used when scanning favorites on a remote receiver.
-            <input
-              type="range"
-              min={-120}
-              max={-30}
-              value={squelch}
-              onChange={(event) => setSquelch(Number(event.target.value))}
-            />
-          </label>
-
-          <form
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (localOn) void nudgeStick();
-              else retune(tune);
-            }}
-          >
-            <label className="flex flex-col gap-1 text-sm text-muted">
-              Tune, MHz
-              <input
-                value={tune}
-                onChange={(event) => setTune(event.target.value)}
-                inputMode="decimal"
-                className="min-h-11 rounded-xl border border-muted/30 bg-bg px-3 text-fg"
-              />
-            </label>
-            <button type="submit" className="min-h-11 rounded-xl border border-muted/30 px-4 text-fg">
-              Tune
-            </button>
-          </form>
-
+          {offline ? (
+            <p className="text-sm text-muted">Connect to the internet to use remote receivers.</p>
+          ) : (
+            <p className="text-sm text-muted">
+              You hear their antenna. Disconnect when you leave. One listener slot.{" "}
+              <a href={card.page} className="text-gold underline" target="_blank" rel="noreferrer">
+                Open {card.name} in its own page
+              </a>
+            </p>
+          )}
           {profiles.length > 0 ? (
             <label className="flex flex-col gap-1 text-sm text-muted">
               Band on this receiver
               <select
-                className="min-h-11 rounded-xl border border-muted/30 bg-bg px-3 text-fg"
+                className="min-h-11 rounded-xl border border-line bg-bg px-3 text-fg"
                 onChange={(event) => rxRef.current?.selectProfile(event.target.value)}
                 defaultValue=""
               >
@@ -641,136 +668,136 @@ export function ScannerApp() {
               </select>
             </label>
           ) : null}
+        </div>
+      </details>
 
-          <div className="rounded-2xl border border-muted/30 bg-surface p-4">
-            <h2 id="usb-receiver" tabIndex={-1} className="text-xs tracking-widest text-gold">USB RECEIVER</h2>
-            <p className="mt-2 text-sm text-fg">{NESDR_MINI_2_PLUS.name}, or {RTLSDR_V4L.name} with the R828S tuner.</p>
-            <p className="mt-1 text-sm text-muted">
-              Both are receive-only RTL2832U sticks. Plug one in, then open it from Chrome or Edge. This preview frame cannot see USB.
-              The app tunes 25 MHz to 1.75 GHz. The V4L can go lower in desktop software. That shortwave upconverter is not switched here.
-            </p>
-            <button type="button" className="mt-3 min-h-11 rounded-xl bg-gold px-4 text-bg" onClick={() => void openStick()}>
-              {localOn ? "Reopen USB receiver" : "Open USB receiver"}
-            </button>
-            <ConnectGuide binsRef={binsRef} deviceOpen={localOn} />
-          </div>
-
-          <p className="text-sm text-muted">
-            Receive only. This page does not transmit or jam. It will not demodulate cellular telephone bands, and it cannot see Bluetooth, Wi-Fi, or a phone's own radios.
+      <details className={drawer}>
+        <summary className={summary}>
+          <span id="usb-receiver" tabIndex={-1}>
+            USB receiver
+          </span>
+          <span className="flex-1 text-right text-sm font-normal text-muted">{localOn ? "Open" : "Not open"}</span>
+        </summary>
+        <div className="border-t border-line px-5 py-4">
+          <p className="text-sm text-fg">
+            {NESDR_MINI_2_PLUS.name}, or {RTLSDR_V4L.name} with the R828S tuner.
           </p>
+          <p className="mt-1 text-sm text-muted">
+            Both are receive-only RTL2832U sticks. Plug one in, then open it from Chrome or Edge. This preview frame cannot see USB.
+            The app tunes 25 MHz to 1.75 GHz. The V4L can go lower in desktop software. That shortwave upconverter is not switched here.
+          </p>
+          <button type="button" className="btn btn-gold mt-3" onClick={() => void openStick()}>
+            {localOn ? "Reopen USB receiver" : "Open USB receiver"}
+          </button>
+          <ConnectGuide binsRef={binsRef} deviceOpen={localOn} />
+        </div>
+      </details>
 
-          <div className="rounded-2xl border border-muted/30 bg-surface p-4">
-            <h2 className="text-xs tracking-widest text-gold">LAST 24 HOURS</h2>
-            <p className="mt-2 text-sm text-muted">
-              A key-up is a spike that rises out of the noise already on the screen. The watch holds there, plays it, and writes it down. Steady carriers, like a weather broadcast that never stops, are not counted.
-            </p>
-            {activity.length === 0 ? <p className="mt-2 text-sm text-muted">Nothing saved yet.</p> : null}
-            <ul className="mt-3 flex flex-col gap-2">
-              {busyPlaces(activity).map((place) => (
-                <li key={place.hz} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="text-fg">
-                    {place.name === "Unlisted" ? `${mhzText(place.hz)} MHz` : place.name} · {place.count} {place.count === 1 ? "time" : "times"} · {clock(place.last)}
-                  </span>
-                  <button type="button" className="min-h-11 rounded-xl border border-gold px-3 text-gold" onClick={() => addFavorite(place.hz, place.name)}>
-                    Favorite
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="rounded-2xl border border-muted/30 bg-surface p-4">
-            <h2 className="text-xs tracking-widest text-gold">FAVORITES</h2>
-            {favorites.length === 0 ? <p className="mt-2 text-sm text-muted">Save a stop, then scan just those.</p> : null}
-            <ul className="mt-2 flex flex-col gap-2">
-              {favorites.map((item) => (
-                <li key={item.hz} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <button
-                    type="button"
-                    className="min-h-11 text-left text-fg"
-                    onClick={() => {
-                      setTune(mhzText(item.hz));
-                      setHeard(item.name);
-                      setLocalMode(item.mode);
-                      if (earRef.current) {
-                        void earRef.current.setFrequency(item.hz);
-                        earRef.current.setMode(item.mode);
-                        centerRef.current = item.hz;
-                        bandwidthRef.current = SAMPLE_RATE;
-                        setCenterHz(item.hz);
-                        setOffsetHz(0);
-                        setBandwidthHz(SAMPLE_RATE);
-                      } else {
-                        retune(mhzText(item.hz));
-                      }
-                    }}
-                  >
-                    {item.name} · {mhzText(item.hz)} · {item.mode.toUpperCase()}
-                  </button>
-                  <button type="button" className="min-h-11 rounded-xl border border-muted/30 px-3 text-muted" onClick={() => dropFavorite(item.hz)}>
-                    Remove
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <details className="rounded-2xl border border-muted/30 bg-surface p-4">
-            <summary className="min-h-11 text-xs tracking-widest text-gold">KNOWN CHANNELS</summary>
-            <p className="mt-2 text-sm text-muted">
-              Unencrypted and published. 162.475 is the San Luis Valley weather transmitter on the National Weather Service sheet. 162.550 is the Denver-area one.
-            </p>
-            {KNOWN_BANKS.map((bank) => (
-              <div key={bank} className="mt-3">
-                <p className="text-sm text-muted">{bank}</p>
-                <ul className="mt-1 flex flex-col gap-1">
-                  {KNOWN.filter((item) => item.bank === bank).map((item) => (
-                    <li key={item.hz} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <button
-                        type="button"
-                        className="min-h-11 text-left text-fg"
-                        onClick={() => {
-                          setTune(mhzText(item.hz));
-                          setLocalMode(item.mode);
-                          setHeard(item.name);
-                          if (earRef.current) {
-                            void earRef.current.setFrequency(item.hz);
-                            earRef.current.setMode(item.mode);
-                            centerRef.current = item.hz;
-                            bandwidthRef.current = SAMPLE_RATE;
-                            setCenterHz(item.hz);
-                            setOffsetHz(0);
-                            setBandwidthHz(SAMPLE_RATE);
-                          } else {
-                            retune(mhzText(item.hz));
-                          }
-                        }}
-                      >
-                        {item.name}
-                      </button>
-                      <button type="button" className="min-h-11 rounded-xl border border-gold px-3 text-gold" onClick={() => addFavorite(item.hz, item.name)}>
-                        Favorite
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+      <details className={drawer}>
+        <summary className={summary}>
+          Favorites
+          <span className="flex-1 text-right text-sm font-normal text-muted">{favorites.length} saved</span>
+        </summary>
+        <div className="border-t border-line px-5 py-4">
+          {favorites.length === 0 ? <p className="text-sm text-muted">Save a stop, then scan just those.</p> : null}
+          <ul className="flex flex-col gap-2">
+            {favorites.map((item) => (
+              <li key={item.hz} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <button type="button" className="min-h-11 text-left text-fg" onClick={() => tuneTo(item.hz, item.name, item.mode)}>
+                  {item.name} · <span className="font-mono">{mhzText(item.hz)}</span> · {item.mode.toUpperCase()}
+                </button>
+                <button type="button" className="btn text-muted" onClick={() => dropFavorite(item.hz)}>
+                  Remove
+                </button>
+              </li>
             ))}
-          </details>
+          </ul>
+        </div>
+      </details>
 
-          <div>
-            <h2 className="text-xs tracking-widest text-gold">HITS</h2>
-            {hits.length === 0 ? <p className="text-sm text-muted">Key-ups from this visit show up here and in the 24-hour list.</p> : null}
-            <ul className="mt-2 flex flex-col gap-1">
-              {hits.map((hit) => (
-                <li key={hit.id} className="text-sm text-fg">
-                  {hit.mhz} MHz · {hit.db} dB · {hit.where}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-      </div>
+      <details className={drawer}>
+        <summary className={summary}>
+          Last 24 hours
+          <span className="flex-1 text-right text-sm font-normal text-muted">{activity.length} key-ups</span>
+        </summary>
+        <div className="border-t border-line px-5 py-4">
+          <p className="text-sm text-muted">
+            A key-up is a spike that rises out of the noise already on the screen. The watch holds there, plays it, and writes it down. Steady carriers, like a weather broadcast that never stops, are not counted.
+          </p>
+          {activity.length === 0 ? <p className="mt-2 text-sm text-muted">Nothing saved yet.</p> : null}
+          <ul className="mt-3 flex flex-col gap-2">
+            {busyPlaces(activity).map((busy) => (
+              <li key={busy.hz} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-fg">
+                  {busy.name === "Unlisted" ? `${mhzText(busy.hz)} MHz` : busy.name} · {busy.count} {busy.count === 1 ? "time" : "times"} · {clock(busy.last)}
+                </span>
+                <button type="button" className="btn text-gold" onClick={() => addFavorite(busy.hz, busy.name)}>
+                  Favorite
+                </button>
+              </li>
+            ))}
+          </ul>
+          {hits.length > 0 ? (
+            <>
+              <h3 className="mt-4 text-sm font-medium text-fg">This visit</h3>
+              <ul className="mt-1 flex flex-col gap-1">
+                {hits.map((hit) => (
+                  <li key={hit.id} className="text-sm text-muted">
+                    <span className="font-mono text-fg">{hit.mhz}</span> MHz · {hit.db} dB · {hit.where}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+        </div>
+      </details>
+
+      <details className={drawer}>
+        <summary className={summary}>
+          Known channels
+          <span className="flex-1 text-right text-sm font-normal text-muted">Published, unencrypted</span>
+        </summary>
+        <div className="border-t border-line px-5 py-4">
+          <p className="text-sm text-muted">
+            162.475 is the San Luis Valley weather transmitter on the National Weather Service sheet. 162.550 is the Denver-area one.
+          </p>
+          {KNOWN_BANKS.map((bank) => (
+            <div key={bank} className="mt-3">
+              <p className="text-sm text-muted">{bank}</p>
+              <ul className="mt-1 flex flex-col gap-1">
+                {KNOWN.filter((item) => item.bank === bank).map((item) => (
+                  <li key={item.hz} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <button type="button" className="min-h-11 text-left text-fg" onClick={() => tuneTo(item.hz, item.name, item.mode)}>
+                      {item.name}
+                    </button>
+                    <button type="button" className="btn text-gold" onClick={() => addFavorite(item.hz, item.name)}>
+                      Favorite
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </details>
+
+      <details className={drawer}>
+        <summary className={summary}>Watch settings</summary>
+        <div className="flex flex-col gap-4 border-t border-line px-5 py-4">
+          <label className="flex flex-col gap-1 text-sm text-muted">
+            Key-up rise {lift} dB. Higher ignores weak spikes.
+            <input type="range" min={6} max={24} value={lift} onChange={(event) => setLift(Number(event.target.value))} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm text-muted">
+            Remote squelch {squelch} dB. Used when scanning favorites on a remote receiver.
+            <input type="range" min={-120} max={-30} value={squelch} onChange={(event) => setSquelch(Number(event.target.value))} />
+          </label>
+        </div>
+      </details>
+
+      <p className="pb-6 text-sm text-muted">
+        Receive only. This page does not transmit or jam. It will not demodulate cellular telephone bands, and it cannot see Bluetooth, Wi-Fi, or a phone's own radios.
+      </p>
     </main>
   );
 }

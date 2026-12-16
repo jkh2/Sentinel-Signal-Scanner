@@ -18,12 +18,16 @@
   --color-fg: #f4ead2;
   --color-muted: #8d97a8;
   --color-gold: #e8b23a;
+  --color-teal: #3fd0c9;
+  --color-amber: #f59e3b;
+  --color-line: #1d2b3d;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 html {
   background: var(--color-bg);
   color: var(--color-fg);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }
 
 body {
@@ -59,3 +63,19 @@ select {
     transition: none !important;
   }
 }
+
+/* Redesign (#10): one instrument, honest states, calm surfaces. */
+.pill { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--color-line); background: var(--color-surface); color: var(--color-muted); font-size: 14px; }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-muted); }
+.pill-live .dot { background: var(--color-teal); box-shadow: 0 0 10px var(--color-teal); }
+.pill-remote .dot { background: var(--color-gold); box-shadow: 0 0 10px var(--color-gold); }
+.hero { border-radius: 22px; border: 1px solid var(--color-line); background: radial-gradient(120% 80% at 50% 0%, #0d1f2e 0%, #04090d 70%); }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; border: 1px solid var(--color-line); background: #ffffff08; }
+.seg button { min-height: 38px; padding: 0 12px; border-radius: 9px; color: var(--color-muted); font-size: 14px; }
+.seg button.on { background: var(--color-line); color: var(--color-fg); }
+.btn { min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--color-line); background: #ffffff08; color: var(--color-fg); }
+.btn:hover { border-color: var(--color-teal); }
+.btn-gold { background: var(--color-gold); border-color: var(--color-gold); color: #1a1405; font-weight: 600; }
+.btn-gold:hover { border-color: var(--color-fg); }
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }

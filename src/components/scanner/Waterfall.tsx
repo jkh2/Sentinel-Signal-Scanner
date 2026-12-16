@@ -79,7 +79,7 @@ export function Waterfall({
   return (
     <canvas
       ref={canvasRef}
-      className="h-52 w-full rounded-xl border border-muted/30 bg-bg"
+      className="h-[clamp(18rem,52vh,34rem)] w-full rounded-xl border border-muted/30 bg-bg"
       aria-label="Live waterfall from the remote receiver"
     />
   );
