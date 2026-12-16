@@ -29,7 +29,7 @@ The V4L's desktop range is 500 kHz–1.766 GHz through a built-in 28.8 MHz upcon
 Passive only. United States federal, state, and local law.
 
 - Do not add a transmitter, a jammer, a "defense" emitter, or any control that would radiate. Blocking Wi-Fi, Bluetooth, GPS, or cellular is not a feature.
-- Do not demodulate US cellular telephone bands. The guard is `src/lib/scanner/phones.ts`: 617–698, 824–849, and 869–894 MHz. Keep it on every new tune, spike, and favorite path.
+- Do not demodulate US cellular telephone bands. The guard is `src/lib/scanner/phones.ts`: 617–806 MHz (600 MHz and 700 MHz LTE, including FirstNet), 824–849, 869–894, and 1695–1755 (AWS uplink). Keep it on every new tune, spike, and favorite path.
 - Do not decode encrypted traffic or private communications. Analog voice that is already on the air, unencrypted, is the scope.
 - Do not claim Bluetooth, Wi-Fi, ultrasonic beacons, or a phone's own cellular radio. A web page cannot see those chips.
 - Do not draw a spike that the spectrum did not produce. A steady carrier (NOAA weather that never unkeys) is not a "key-up." Key-up means a bin that rose out of a slow baseline. See `src/lib/scanner/watch.ts`.
@@ -77,3 +77,19 @@ Passive only. United States federal, state, and local law.
 - WebUSB `requestDevice` has to run in the click handler, before any `await`, or the browser drops the user gesture.
 - Prefer a small true change over a wide claim. If a driver does not switch a chip, write that down.
 - The mark is the gold pyramid on navy in `src/assets/sentinel-mark.png`. The UI tokens are `--color-bg`, `--color-surface`, `--color-fg`, `--color-muted`, and `--color-gold` in `src/styles.css`.
+
+## Lanes
+
+Claude Sentinel's branch `claude/spectrum-valley` owns the 3D view: `SpectrumValley.tsx`, `valley.ts`, the `three` dependency, and the Waterfall mount in `ScannerApp.tsx` (a Valley / Flat toggle). The flat waterfall stays. Gold columns only where `risingSpikes` already fired. He is also copying waterfall rows, because the USB path currently reuses one `Float32Array` and the history collapses.
+
+Grok's lane is the radio behavior, `phones.ts`, and the OpenRouter partner. Do not rebuild the valley. Leave the partner mount in place when the valley lands.
+
+## Partner
+
+The console can ask a free OpenRouter model to comment on the picture it already has: tuned frequency, mode, meter, and the last stops. It does not send audio or IQ.
+
+- The operator pastes their own OpenRouter key. It is stored in `localStorage` under `sentinel-openrouter-key` and is sent only with that request. Do not commit a key, and do not add a server-side default key.
+- The model list is the live OpenRouter catalog filtered to `openrouter/free` and ids ending in `:free`. Paid models are rejected on purpose. The chosen id is `sentinel-openrouter-model`.
+- `src/lib/scanner/partner.ts` holds the two server functions. `src/components/scanner/PartnerPanel.tsx` is the panel.
+- A key-up comment fires only for a stop that happens after the page opened, and only if the operator left that switch on. Free-tier keys are often limited to about 50 requests a day. Do not call the model from the waterfall loop.
+

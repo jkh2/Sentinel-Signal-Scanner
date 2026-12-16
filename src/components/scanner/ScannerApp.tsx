@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import markUrl from "@/assets/sentinel-mark.png";
 import { Waterfall } from "@/components/scanner/Waterfall";
+import { PartnerPanel } from "@/components/scanner/PartnerPanel";
 import { loadActivity, loadFavorites, rememberHit, saveFavorites, busyPlaces, type ActivityHit, type Favorite } from "@/lib/scanner/activity";
 import { KNOWN, KNOWN_BANKS, labelFor, modeForHz } from "@/lib/scanner/banks";
 import { NESDR_MINI_2_PLUS, RTLSDR_V4L, openNesdr, type LocalEar, type LocalMode } from "@/lib/scanner/nesdr";
@@ -414,7 +415,7 @@ export function ScannerApp() {
       : 0;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 px-4 py-6">
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-6 overflow-x-hidden px-4 py-6">
       <header className="flex items-center gap-4">
         <img src={markUrl} alt="" className="h-14 w-14 rounded-xl" />
         <div>
@@ -450,7 +451,7 @@ export function ScannerApp() {
           <p className="text-sm text-muted">You hear their antenna. Disconnect when you leave. One listener slot.</p>
         </aside>
 
-        <section className="flex flex-col gap-4">
+        <section className="flex min-w-0 flex-col gap-4">
           <div className="rounded-2xl border border-muted/30 bg-surface p-4">
             <p className="text-sm text-muted">
               {status}
@@ -466,6 +467,19 @@ export function ScannerApp() {
               {localOn && Number.isFinite(smeter) ? `${smeter.toFixed(0)} dB over the window` : Number.isFinite(smeter) ? `${smeter.toFixed(0)} dB` : "No meter yet"}
             </p>
           </div>
+
+          <PartnerPanel
+            heardAt={activity[0]?.t ?? 0}
+            picture={{
+              status,
+              mhz: mhzText(tuned),
+              mode: mod,
+              label: heard || name,
+              ear: localOn ? "USB stick on this computer" : place ? `${name} in ${place}` : "No receiver open",
+              meter: Number.isFinite(smeter) ? `${smeter.toFixed(0)} dB` : "no meter",
+              recent: activity.slice(0, 5).map((hit) => `${clock(hit.t)} ${mhzText(hit.hz)} ${hit.name}`),
+            }}
+          />
 
           <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
 
