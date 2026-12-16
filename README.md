@@ -1,5 +1,7 @@
 # Sentinel Signal Scanner
 
+**Live:** [rose-storm-pepper-daisy.grok.me](https://rose-storm-pepper-daisy.grok.me/). Open it once while online, wait for "Console saved on this device", and it will start again with no network.
+
 Partners continuing this work should read [COLLABORATION.md](COLLABORATION.md) first.
 
 A browser console for frequency situational awareness from about 25 MHz to 1.7 GHz. It can listen two ways.
