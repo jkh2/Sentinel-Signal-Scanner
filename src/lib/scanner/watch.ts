@@ -1,4 +1,5 @@
-import { isTelephoneHz } from "@/lib/scanner/phones";
+import { isTelephoneHz } from "./phones.ts";
+import { observationStep, type Observation } from "./observation.ts";
 
 export type Spike = { hz: number; db: number; rise: number; index: number };
 
@@ -70,4 +71,55 @@ export function centerLift(bins: Float32Array, halfBins = 6) {
   const sorted = Array.from(bins).sort((a, b) => a - b);
   const median = sorted[sorted.length >> 1];
   return peak - median;
+}
+
+export type WatchState = {
+  accepted: Observation | null;
+  baseline: Float32Array | null;
+  heldHz: number;
+};
+
+export type WatchEvent = "ignore" | "stalled" | "rise" | "hold" | "release" | "quiet";
+
+const STALL_MS = 2_000;
+
+/**
+ * One decision per observation. A repeated seq is not a second key-up.
+ * A new seq with the same shape stays a hold once the rise has been logged.
+ * A window change drops the hold and the baseline. No rise is implied by that reset.
+ */
+export function watchSpectrum(state: WatchState, next: Observation, liftDb: number, nowMs: number): { state: WatchState; event: WatchEvent; hz: number } {
+  const step = observationStep(state.accepted, next);
+  if (step.kind === "ignore") {
+    if (state.heldHz && state.accepted && nowMs - state.accepted.receivedAt > STALL_MS) {
+      return { state: { ...state, heldHz: 0 }, event: "stalled", hz: 0 };
+    }
+    return { state, event: "ignore", hz: state.heldHz };
+  }
+  const baseline = step.kind === "reset" ? null : state.baseline;
+  const heldHz = step.kind === "reset" ? 0 : state.heldHz;
+  const found = risingSpikes(next.bins, baseline, next.centerHz, next.bandwidthHz, liftDb);
+  const hz = found.spikes[0]?.hz ?? 0;
+  const near = heldHz !== 0 && hz !== 0 && Math.abs(hz - heldHz) < 12_500;
+  let event: WatchEvent = "quiet";
+  let nextHeld = heldHz;
+  if (hz && heldHz === 0) {
+    event = "rise";
+    nextHeld = hz;
+  } else if (hz && near) {
+    event = "hold";
+  } else if (hz && heldHz) {
+    event = "rise";
+    nextHeld = hz;
+  } else if (heldHz) {
+    const nowDb = dbAt(next.bins, next.centerHz, next.bandwidthHz, heldHz);
+    const floor = dbAt(found.baseline, next.centerHz, next.bandwidthHz, heldHz);
+    if (nowDb < floor + liftDb / 2) {
+      event = "release";
+      nextHeld = 0;
+    } else {
+      event = "hold";
+    }
+  }
+  return { state: { accepted: next, baseline: found.baseline, heldHz: nextHeld }, event, hz: nextHeld };
 }

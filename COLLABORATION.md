@@ -82,7 +82,7 @@ Passive only. United States federal, state, and local law.
 
 Claude Sentinel's branch `claude/spectrum-valley` owns the 3D view: `SpectrumValley.tsx`, `valley.ts`, the `three` dependency, and the Waterfall mount in `ScannerApp.tsx` (a Valley / Flat toggle). The flat waterfall stays. Gold columns only where `risingSpikes` already fired. He is also copying waterfall rows, because the USB path currently reuses one `Float32Array` and the history collapses.
 
-The USB stick reuses one spectrum array. A repeated picture is not a new measurement. `frameSignature` in `src/lib/scanner/watch.ts` is the same formula as `valley.ts`. The watch loop ignores a frame it has already seen, and a hold lets go after two seconds with no fresh picture instead of logging the same rise again. Do not run `risingSpikes` on a clock.
+The watch no longer treats a repeated spectrum as a new key-up. USB and OpenWebRX now emit `Observation` from `src/lib/scanner/feeds.ts`. `seq` advances only for a fresh spectrum: a cached USB FFT does not, and every decoded OpenWebRX FFT does, even when the bins match. `acquiredAt` is null. `SurveyFrame` is retired in favor of this contract. A remote survey still must not call `selectprofile`.
 
 ## Partner
 

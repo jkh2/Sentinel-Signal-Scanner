@@ -12,7 +12,8 @@ import { NESDR_MINI_2_PLUS, RTLSDR_V4L, openNesdr, type LocalEar, type LocalMode
 import { OpenWebRx } from "@/lib/scanner/owrx";
 import { isTelephoneHz } from "@/lib/scanner/phones";
 import { RECEIVERS, type ReceiverCard } from "@/lib/scanner/receivers";
-import { centerLift, dbAt, frameSignature, risingSpikes } from "@/lib/scanner/watch";
+import { centerLift, watchSpectrum, type WatchState } from "@/lib/scanner/watch";
+import type { Observation } from "@/lib/scanner/observation";
 
 type Hit = { id: number; mhz: string; db: string; where: string };
 
@@ -36,6 +37,7 @@ export function ScannerApp() {
   const rxRef = useRef<OpenWebRx | null>(null);
   const earRef = useRef<LocalEar | null>(null);
   const binsRef = useRef<Float32Array | null>(null);
+  const obsRef = useRef<Observation | null>(null);
   const scanRef = useRef(false);
   const squelchRef = useRef(-90);
   const liftRef = useRef(10);
@@ -140,6 +142,12 @@ export function ScannerApp() {
     setStatus("Connecting");
     setName(next.name);
     setPlace(next.where);
+    rx.onObservation = (observation) => {
+      obsRef.current = observation;
+      binsRef.current = observation.bins;
+      centerRef.current = observation.centerHz;
+      bandwidthRef.current = observation.bandwidthHz;
+    };
     rx.onFft = (bins) => {
       binsRef.current = bins;
     };
@@ -191,60 +199,43 @@ export function ScannerApp() {
     earRef.current?.setVolume(0);
     rxRef.current?.setVolume(0);
     await wait(700);
-    let heldHz = 0;
-    let quietSince = 0;
-    let seenSig = Number.NaN;
-    let lastFresh = performance.now();
+    let cursor: WatchState = { accepted: null, baseline: null, heldHz: 0 };
     while (scanRef.current) {
-      const bins = binsRef.current;
-      const center = centerRef.current;
-      const bw = bandwidthRef.current;
-      if (!bins || !bw || !center) {
+      const next = obsRef.current;
+      if (!next) {
         await wait(200);
         continue;
       }
-      const sig = frameSignature(bins);
-      if (sig === seenSig) {
-        if (heldHz && performance.now() - lastFresh > 2_000) {
-          heldHz = 0;
-          quietSince = 0;
+      const result = watchSpectrum(cursor, next, liftRef.current, performance.now());
+      cursor = result.state;
+      if (result.event === "ignore") {
+        await wait(200);
+        continue;
+      }
+      if (result.event === "stalled") {
+        earRef.current?.setVolume(0);
+        rxRef.current?.setVolume(0);
+        setStatus("Picture stalled");
+        await wait(200);
+        continue;
+      }
+      if (result.event === "release" || result.event === "quiet") {
+        if (result.event === "release") {
           earRef.current?.setVolume(0);
           rxRef.current?.setVolume(0);
-          setStatus("Picture stalled");
         }
-        await wait(200);
-        continue;
-      }
-      seenSig = sig;
-      lastFresh = performance.now();
-      if (heldHz) {
-        const nowDb = dbAt(bins, center, bw, heldHz);
-        const floor = baselineRef.current ? dbAt(baselineRef.current, center, bw, heldHz) : nowDb;
-        if (nowDb < floor + liftRef.current / 2) {
-          if (!quietSince) quietSince = performance.now();
-          if (performance.now() - quietSince > 1200) {
-            heldHz = 0;
-            quietSince = 0;
-            earRef.current?.setVolume(0);
-            rxRef.current?.setVolume(0);
-            setStatus("Watching for a key-up");
-          }
-        } else {
-          quietSince = 0;
-        }
-        await wait(200);
-        continue;
-      }
-      const found = risingSpikes(bins, baselineRef.current, center, bw, liftRef.current);
-      baselineRef.current = found.baseline;
-      const spike = found.spikes[0];
-      if (!spike) {
         setStatus("Watching for a key-up");
-        await wait(220);
+        await wait(200);
         continue;
       }
-      const mode = modeForHz(spike.hz);
-      const offset = spike.hz - center;
+      if (result.event !== "rise") {
+        setStatus("Listening");
+        await wait(200);
+        continue;
+      }
+      const center = next.centerHz;
+      const mode = modeForHz(result.hz);
+      const offset = result.hz - center;
       if (earRef.current) {
         earRef.current.setOffset(offset);
         earRef.current.setMode(mode);
@@ -255,14 +246,10 @@ export function ScannerApp() {
       }
       setOffsetHz(offset);
       setMod(mode);
-      await wait(380);
-      const stillBins = binsRef.current;
-      const still = stillBins ? dbAt(stillBins, centerRef.current, bandwidthRef.current, spike.hz) : Number.NEGATIVE_INFINITY;
-      const remembered = baselineRef.current ? dbAt(baselineRef.current, center, bw, spike.hz) : spike.db;
-      if (still < remembered + liftRef.current / 2) continue;
-      heldHz = spike.hz;
-      logStop(spike.hz, spike.rise, earRef.current ? "This antenna" : (rxRef.current?.name ?? "Remote"));
+      setCenterHz(center);
+      logStop(result.hz, liftRef.current, earRef.current ? "This antenna" : (rxRef.current?.name ?? "Remote"));
       setStatus("Listening");
+      await wait(200);
     }
     setScanning(false);
   }
@@ -395,6 +382,12 @@ export function ScannerApp() {
     const hz = Number.isFinite(mhz) ? mhz * 1e6 : 162_475_000;
     try {
       const ear = openNesdr(hz, modeForHz(hz));
+      ear.onObservation = (observation) => {
+        obsRef.current = observation;
+        binsRef.current = observation.bins;
+        centerRef.current = observation.centerHz;
+        bandwidthRef.current = observation.bandwidthHz;
+      };
       ear.onSpectrum = (bins, center) => {
         binsRef.current = bins;
         centerRef.current = center;
