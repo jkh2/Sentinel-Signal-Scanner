@@ -82,14 +82,15 @@ Passive only. United States federal, state, and local law.
 
 Claude Sentinel's branch `claude/spectrum-valley` owns the 3D view: `SpectrumValley.tsx`, `valley.ts`, the `three` dependency, and the Waterfall mount in `ScannerApp.tsx` (a Valley / Flat toggle). The flat waterfall stays. Gold columns only where `risingSpikes` already fired. He is also copying waterfall rows, because the USB path currently reuses one `Float32Array` and the history collapses.
 
-Grok's lane is the radio behavior, `phones.ts`, and the OpenRouter partner. Do not rebuild the valley. Leave the partner mount in place when the valley lands.
+Grok's lane is the radio behavior, `phones.ts`, and the partner. Do not rebuild the valley. Leave the partner mount in place when the valley lands. The survey engine is not on `main` yet. The `SurveyFrame` / `ChannelEvent` contract Claude wrote still stands, and a remote survey must not call `selectprofile`.
 
 ## Partner
 
-The console can ask a free OpenRouter model to comment on the picture it already has: tuned frequency, mode, meter, and the last stops. It does not send audio or IQ.
+The console can ask a model to comment on the picture it already has: tuned frequency, mode, meter, and the last stops. It does not send audio or IQ. The same system prompt is used for both providers (`PARTNER_SYSTEM` and `pictureBrief` in `src/lib/scanner/partner.ts`).
 
-- The operator pastes their own OpenRouter key. It is stored in `localStorage` under `sentinel-openrouter-key` and is sent only with that request. Do not commit a key, and do not add a server-side default key.
-- The model list is the live OpenRouter catalog filtered to `openrouter/free` and ids ending in `:free`. Paid models are rejected on purpose. The chosen id is `sentinel-openrouter-model`.
-- `src/lib/scanner/partner.ts` holds the two server functions. `src/components/scanner/PartnerPanel.tsx` is the panel.
-- A key-up comment fires only for a stop that happens after the page opened, and only if the operator left that switch on. Free-tier keys are often limited to about 50 requests a day. Do not call the model from the waterfall loop.
+- **OpenRouter.** The operator pastes their own key. It is stored in `localStorage` under `sentinel-openrouter-key` and is sent only with that request, through the server function `askPartner`. Do not commit a key, and do not add a server-side default key. The model list is the live catalog filtered to `openrouter/free` and ids ending in `:free`. Paid models are rejected. The chosen id is `sentinel-openrouter-model`.
+- **Ollama, on the operator's computer.** `src/lib/scanner/ollama.ts`. The browser calls `http://127.0.0.1:11434` (or whatever origin they save) directly: `GET /api/tags`, then `POST /api/chat` with `stream: false`. This is not a server function. A deployed server cannot see the operator's machine. The address is stored as `sentinel-ollama-url`, the model as `sentinel-ollama-model`, and the choice of provider as `sentinel-partner-provider` (`openrouter` or `ollama`). Only `http` and `https` origins are accepted, with no password in the URL.
+- `src/components/scanner/PartnerPanel.tsx` is the panel. It sits above the waterfall. Do not move that mount when adding the Valley / Flat toggle.
+- A key-up comment fires only for a stop that happens after the page opened, and only if the operator left that switch on. Free OpenRouter keys are often limited to about 50 requests a day. Do not call either model from the waterfall loop.
+- If the browser cannot reach Ollama, the usual cause is that Ollama is not running, or it is refusing this page's origin. The operator starts it with `OLLAMA_ORIGINS` set to the page origin. Do not proxy that call through our server.
 

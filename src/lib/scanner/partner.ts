@@ -49,6 +49,20 @@ function isFreeModel(id: string) {
   return id === FREE_ROUTER || id.endsWith(":free");
 }
 
+export const PARTNER_SYSTEM =
+  "You are a receive-only radio partner on Sentinel Signal Scanner. You see only the short picture the console sends, not the air itself. Be brief, plain, and honest. Do not invent traffic, callsigns, or locations. Do not suggest transmitting, jamming, or decoding telephone or encrypted signals. If the picture is thin, say so. Two to five sentences.";
+
+export function pictureBrief(picture: AirPicture, question: string) {
+  return [
+    `Status: ${picture.status}`,
+    `Tuned: ${picture.mhz} MHz ${picture.mode} ${picture.label}`,
+    `Ear: ${picture.ear}`,
+    `Meter: ${picture.meter}`,
+    picture.recent.length ? `Recent stops:\n${picture.recent.join("\n")}` : "No stops logged yet.",
+    question ? `Operator: ${question}` : "Operator did not ask a question. Comment on the picture.",
+  ].join("\n");
+}
+
 function clip(value: string, max: number) {
   return value.replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -91,14 +105,7 @@ export const askPartner = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data }) => {
-    const picture = [
-      `Status: ${data.picture.status}`,
-      `Tuned: ${data.picture.mhz} MHz ${data.picture.mode} ${data.picture.label}`,
-      `Ear: ${data.picture.ear}`,
-      `Meter: ${data.picture.meter}`,
-      data.picture.recent.length ? `Recent stops:\n${data.picture.recent.join("\n")}` : "No stops logged yet.",
-      data.question ? `Operator: ${data.question}` : "Operator did not ask a question. Comment on the picture.",
-    ].join("\n");
+    const picture = pictureBrief(data.picture, data.question);
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -113,8 +120,7 @@ export const askPartner = createServerFn({ method: "POST" })
         messages: [
           {
             role: "system",
-            content:
-              "You are a receive-only radio partner on Sentinel Signal Scanner. You see only the short picture the console sends, not the air itself. Be brief, plain, and honest. Do not invent traffic, callsigns, or locations. Do not suggest transmitting, jamming, or decoding telephone or encrypted signals. If the picture is thin, say so. Two to five sentences.",
+            content: PARTNER_SYSTEM,
           },
           { role: "user", content: picture },
         ],
