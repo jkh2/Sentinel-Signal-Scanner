@@ -44,3 +44,18 @@ test("recent list is newest first and drops anything older than five minutes", (
 test("empty log is all zeros", () => {
   assert.deepEqual(tally([], now), { activeNow: 0, keyups15: 0, channels15: 0, recent: [] });
 });
+
+test("the same frequency on two receivers is two channels, each keeping its own place", () => {
+  const now = 1_000_000;
+  const hits = [
+    { t: now - 10_000, hz: 146_940_000, db: 20, name: "Repeater", where: "This antenna" },
+    { t: now - 5_000, hz: 146_940_000, db: 25, name: "Repeater", where: "DB0SLF" },
+  ];
+  const result = tally(hits, now);
+  assert.equal(result.activeNow, 2);
+  assert.equal(result.channels15, 2);
+  assert.equal(result.recent.length, 2);
+  const mine = result.recent.find((c) => c.where === "This antenna");
+  assert.ok(mine, "James's antenna lost its own row");
+  assert.equal(mine.count, 1);
+});

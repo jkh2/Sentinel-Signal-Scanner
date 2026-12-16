@@ -11,7 +11,7 @@ export type Tally = {
   activeNow: number;
   /** Key-ups logged in the last 15 minutes. */
   keyups15: number;
-  /** Distinct channels with a key-up in the last 15 minutes. Not people: one channel can carry many. */
+  /** Distinct channels with a key-up in the last 15 minutes, per receiver. Not people: one channel can carry many. */
   channels15: number;
   /** Most recent channels first, last `recentMs` only. */
   recent: ChannelNow[];
@@ -28,28 +28,30 @@ export function tally(
   recentMs = 5 * MINUTE,
 ): Tally {
   let keyups15 = 0;
-  const fifteen = new Set<number>();
-  const active = new Set<number>();
-  const recent = new Map<number, ChannelNow>();
+  // A channel is a frequency heard on one receiver. The same frequency on James's
+  // antenna and on a remote station overseas are two different places, never merged.
+  const fifteen = new Set<string>();
+  const active = new Set<string>();
+  const recent = new Map<string, ChannelNow>();
   for (const hit of hits) {
     const age = now - hit.t;
     if (age < 0) continue;
     const ch = channelOf(hit.hz);
+    const key = `${hit.where}|${ch}`;
     if (age < 15 * MINUTE) {
       keyups15 += 1;
-      fifteen.add(ch);
+      fifteen.add(key);
     }
-    if (age < activeMs) active.add(ch);
+    if (age < activeMs) active.add(key);
     if (age < recentMs) {
-      const found = recent.get(ch);
+      const found = recent.get(key);
       if (!found)
-        recent.set(ch, { hz: ch, name: hit.name, count: 1, last: hit.t, where: hit.where });
+        recent.set(key, { hz: ch, name: hit.name, count: 1, last: hit.t, where: hit.where });
       else {
         found.count += 1;
         if (hit.t > found.last) {
           found.last = hit.t;
           found.name = hit.name || found.name;
-          found.where = hit.where || found.where;
         }
       }
     }
