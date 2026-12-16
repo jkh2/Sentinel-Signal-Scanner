@@ -181,3 +181,28 @@ test("a one-bin signal stays held while it is up", () => {
   assert.ok(events.includes("rise"));
   assert.ok(!events.includes("release"), "released while the carrier was still up");
 });
+
+test("a stall drops a pending candidate, so a frame ten seconds later cannot confirm it", () => {
+  let state: WatchState = emptyWatch();
+  for (let seq = 0; seq < 5; seq++) state = watchSpectrum(state, obs(seq, quiet(), seq * 100), 10, seq * 100).state;
+  let result = watchSpectrum(state, obs(5, peak(), 600), 10, 600);
+  assert.equal(result.event, "candidate");
+  state = result.state;
+  const seen: string[] = [];
+  for (const now of [1_000, 2_200, 5_000, 10_000]) {
+    result = watchSpectrum(state, obs(5, peak(), 600), 10, now);
+    state = result.state;
+    seen.push(result.event);
+  }
+  assert.ok(seen.includes("stalled"));
+  result = watchSpectrum(state, obs(6, peak(), 10_600), 10, 10_600);
+  assert.notEqual(result.event, "rise");
+});
+
+test("no candidate is confirmed across a long gap even when nothing polled during it", () => {
+  let state: WatchState = emptyWatch();
+  for (let seq = 0; seq < 5; seq++) state = watchSpectrum(state, obs(seq, quiet(), seq * 100), 10, seq * 100).state;
+  state = watchSpectrum(state, obs(5, peak(), 600), 10, 600).state;
+  const result = watchSpectrum(state, obs(6, peak(), 10_600), 10, 10_600);
+  assert.notEqual(result.event, "rise");
+});
