@@ -56,7 +56,7 @@ export function TallyBoard({
               const label = ch.name && ch.name !== "Unlisted" ? ch.name : "Unlisted";
               return (
                 <li
-                  key={ch.hz}
+                  key={`${ch.where}|${ch.hz}`}
                   className="flex flex-wrap items-center justify-between gap-2 text-sm"
                 >
                   <span>
