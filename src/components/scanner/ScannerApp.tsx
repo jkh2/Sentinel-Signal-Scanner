@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import markUrl from "@/assets/sentinel-mark.png";
+import { ConnectGuide } from "@/components/scanner/ConnectGuide";
+import { SpectrumValley } from "@/components/scanner/SpectrumValley";
+import { TallyBoard } from "@/components/scanner/TallyBoard";
 import { Waterfall } from "@/components/scanner/Waterfall";
 import { PartnerPanel } from "@/components/scanner/PartnerPanel";
 import { loadActivity, loadFavorites, rememberHit, saveFavorites, busyPlaces, type ActivityHit, type Favorite } from "@/lib/scanner/activity";
@@ -49,6 +52,7 @@ export function ScannerApp() {
   const [centerHz, setCenterHz] = useState(0);
   const [bandwidthHz, setBandwidthHz] = useState(0);
   const [offsetHz, setOffsetHz] = useState(0);
+  const [view, setView] = useState<"valley" | "flat">("valley");
   const [mod, setMod] = useState("nfm");
   const [smeter, setSmeter] = useState(Number.NEGATIVE_INFINITY);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -468,6 +472,24 @@ export function ScannerApp() {
         </aside>
 
         <section className="flex min-w-0 flex-col gap-4">
+          <TallyBoard
+            activity={activity}
+            ear={localOn ? "USB stick on this computer" : place ? `${name}, ${place}` : "No receiver open"}
+            onListen={(hz, called) => {
+              setHeard(called);
+              if (earRef.current) {
+                earRef.current.setFrequency(hz).catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not tune there."));
+                earRef.current.setMode(modeForHz(hz));
+                centerRef.current = hz;
+                setCenterHz(hz);
+                setOffsetHz(0);
+              } else {
+                retune(mhzText(hz));
+              }
+              setTune(mhzText(hz));
+            }}
+            onPin={(hz, called) => addFavorite(hz, called)}
+          />
           <div className="rounded-2xl border border-muted/30 bg-surface p-4">
             <p className="text-sm text-muted">
               {status}
@@ -497,7 +519,24 @@ export function ScannerApp() {
             }}
           />
 
-          <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          <div className="flex gap-2 text-sm" role="group" aria-label="Spectrum view">
+            {(["valley", "flat"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={view === item}
+                className={`min-h-9 rounded-lg border px-3 ${view === item ? "border-gold text-gold" : "border-muted/30 text-muted"}`}
+                onClick={() => setView(item)}
+              >
+                {item === "valley" ? "Valley" : "Flat"}
+              </button>
+            ))}
+          </div>
+          {view === "valley" ? (
+            <SpectrumValley binsRef={binsRef} centerHz={centerHz} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          ) : (
+            <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          )}
 
           {error ? <p className="rounded-xl border border-gold/50 bg-surface px-3 py-2 text-sm text-fg">{error}</p> : null}
 
@@ -602,6 +641,7 @@ export function ScannerApp() {
             <button type="button" className="mt-3 min-h-11 rounded-xl bg-gold px-4 text-bg" onClick={() => void openStick()}>
               {localOn ? "Reopen USB receiver" : "Open USB receiver"}
             </button>
+            <ConnectGuide binsRef={binsRef} deviceOpen={localOn} />
           </div>
 
           <p className="text-sm text-muted">
