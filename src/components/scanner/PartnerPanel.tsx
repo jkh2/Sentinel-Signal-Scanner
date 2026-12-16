@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import {
   FREE_ROUTER,
@@ -24,7 +24,7 @@ import {
   type PartnerProvider,
 } from "@/lib/scanner/ollama";
 
-export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardAt: number }) {
+export function PartnerPanel({ picture, heardAt, offline }: { picture: AirPicture; heardAt: number; offline: boolean }) {
   const listModels = useServerFn(listFreeModels);
   const ask = useServerFn(askPartner);
   const [key, setKey] = useState("");
@@ -48,8 +48,6 @@ export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardA
   pictureRef.current = picture;
 
   useEffect(() => {
-    if (listed.current) return;
-    listed.current = true;
     const savedKey = loadPartnerKey();
     const savedModel = loadPartnerModel();
     setKey(savedKey);
@@ -58,6 +56,12 @@ export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardA
     setProvider(loadProvider());
     setOllamaUrl(loadOllamaUrl());
     setLocalModel(loadOllamaModel());
+  }, []);
+
+  useEffect(() => {
+    if (offline || !navigator.onLine || listed.current) return;
+    listed.current = true;
+    const savedModel = loadPartnerModel();
     void listModels()
       .then((list) => {
         setModels(list);
@@ -67,9 +71,12 @@ export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardA
         }
       })
       .catch(() => setTrouble("Could not load the free model list. The router is still available."));
-  }, [listModels]);
+  }, [listModels, offline]);
 
-  async function speakAbout(prompt: string) {
+  const cloudOffline = offline && provider === "openrouter";
+
+  const speakAbout = useCallback(async (prompt: string) => {
+    if (cloudOffline) return;
     setBusy(true);
     setTrouble(null);
     try {
@@ -94,15 +101,20 @@ export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardA
     } finally {
       setBusy(false);
     }
-  }
+  }, [ask, cloudOffline, localModel, model, ollamaUrl, provider]);
 
-  const partnerReady = provider === "ollama" ? Boolean(localModel) : Boolean(key);
+  const partnerReady = provider === "ollama" ? Boolean(localModel) : !offline && Boolean(key);
 
   useEffect(() => {
+    // Reconnecting must not send a deferred comment about an offline stop.
+    if (cloudOffline) {
+      lastHeard.current = heardAt;
+      return;
+    }
     if (!speak || !partnerReady || heardAt < started.current || heardAt === lastHeard.current) return;
     lastHeard.current = heardAt;
     void speakAbout("A new key-up just stopped the scan. What is it, and should the operator stay on it?");
-  }, [heardAt, speak, partnerReady, provider, model, localModel]);
+  }, [heardAt, speak, partnerReady, cloudOffline, speakAbout]);
 
   return (
     <div className="min-w-0 rounded-2xl border border-muted/30 bg-surface p-4">
@@ -130,7 +142,9 @@ export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardA
           </button>
         ))}
       </div>
-      {provider === "openrouter" ? (
+      {cloudOffline ? (
+        <p className="mt-3 text-sm text-gold">OpenRouter needs internet. Choose This computer for local Ollama.</p>
+      ) : provider === "openrouter" ? (
         <>
           <form
             className="mt-3 flex flex-col gap-2"
@@ -260,7 +274,7 @@ export function PartnerPanel({ picture, heardAt }: { picture: AirPicture; heardA
             className="min-h-11 w-full rounded-xl border border-muted/30 bg-bg px-3 text-fg"
           />
         </label>
-        <button type="submit" disabled={busy} className="min-h-11 rounded-xl bg-gold px-4 text-bg">
+        <button type="submit" disabled={busy || cloudOffline} className="min-h-11 rounded-xl bg-gold px-4 text-bg disabled:opacity-50">
           {busy ? "Listening" : "Ask"}
         </button>
       </form>

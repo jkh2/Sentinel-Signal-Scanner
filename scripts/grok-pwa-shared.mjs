@@ -158,23 +158,26 @@ export function renderInstallPageHtml(template, { host, url } = {}) {
 }
 
 export function renderWebManifest(hostHeader) {
-  const name = appNameFromHost(hostHeader);
+  const hostName = appNameFromHost(hostHeader);
+  const name = hostName === DEFAULT_APP_NAME ? "Sentinel Signal Scanner" : hostName;
   return JSON.stringify(
     {
       name,
-      short_name: name,
+      short_name: name === "Sentinel Signal Scanner" ? "Signal Scanner" : name,
       id: "/",
       start_url: "/",
       scope: "/",
       display: "standalone",
-      background_color: "#000000",
-      theme_color: "#000000",
+      background_color: "#061018",
+      theme_color: "#061018",
       icons: [
         {
           src: "/__grok/icon-180.png",
           sizes: "180x180",
           type: "image/png",
         },
+        { src: "/scanner-192.png", sizes: "192x192", type: "image/png" },
+        { src: "/scanner-512.png", sizes: "512x512", type: "image/png" },
       ],
     },
     null,
