@@ -12,7 +12,7 @@ import { NESDR_MINI_2_PLUS, RTLSDR_V4L, openNesdr, type LocalEar, type LocalMode
 import { OpenWebRx } from "@/lib/scanner/owrx";
 import { isTelephoneHz } from "@/lib/scanner/phones";
 import { RECEIVERS, type ReceiverCard } from "@/lib/scanner/receivers";
-import { centerLift, emptyWatch, watchSpectrum, type WatchState } from "@/lib/scanner/watch";
+import { centerLift, earStep, emptyWatch, watchSpectrum, type WatchState } from "@/lib/scanner/watch";
 import type { Observation } from "@/lib/scanner/observation";
 
 type Hit = { id: number; mhz: string; db: string; where: string };
@@ -200,6 +200,11 @@ export function ScannerApp() {
     rxRef.current?.setVolume(0);
     await wait(700);
     let cursor: WatchState = emptyWatch();
+    let tunedHz = 0;
+    const mute = () => {
+      earRef.current?.setVolume(0);
+      rxRef.current?.setVolume(0);
+    };
     while (scanRef.current) {
       const next = obsRef.current;
       if (!next) {
@@ -208,40 +213,27 @@ export function ScannerApp() {
       }
       const result = watchSpectrum(cursor, next, liftRef.current, performance.now());
       cursor = result.state;
-      if (result.event === "ignore") {
-        await wait(200);
-        continue;
-      }
-      if (result.event === "stalled") {
-        earRef.current?.setVolume(0);
-        rxRef.current?.setVolume(0);
-        setStatus("Picture stalled");
-        await wait(200);
-        continue;
-      }
-      if (result.event === "release" || result.event === "quiet") {
-        if (result.event === "release") {
-          earRef.current?.setVolume(0);
-          rxRef.current?.setVolume(0);
+      const ear = earStep(tunedHz, result.event, result.hz);
+      tunedHz = ear.tunedHz;
+      if (ear.mute) mute();
+      if (result.event === "stalled") setStatus("Picture stalled");
+      else if (result.event === "release" || result.event === "quiet") setStatus("Watching for a key-up");
+      if (ear.tune) {
+        const center = next.centerHz;
+        const mode = modeForHz(result.hz);
+        const offset = result.hz - center;
+        if (earRef.current) {
+          earRef.current.setOffset(offset);
+          earRef.current.setMode(mode);
+          earRef.current.setVolume(0.85);
+        } else {
+          rxRef.current?.tune(offset, mode);
+          rxRef.current?.setVolume(0.8);
         }
-        setStatus("Watching for a key-up");
-        await wait(200);
-        continue;
+        setOffsetHz(offset);
+        setMod(mode);
+        setCenterHz(center);
       }
-      const center = next.centerHz;
-      const mode = modeForHz(result.hz);
-      const offset = result.hz - center;
-      if (earRef.current) {
-        earRef.current.setOffset(offset);
-        earRef.current.setMode(mode);
-        earRef.current.setVolume(0.85);
-      } else {
-        rxRef.current?.tune(offset, mode);
-        rxRef.current?.setVolume(0.8);
-      }
-      setOffsetHz(offset);
-      setMod(mode);
-      setCenterHz(center);
       if (result.event === "rise") {
         logStop(result.hz, result.riseDb, earRef.current ? "This antenna" : (rxRef.current?.name ?? "Remote"));
         setStatus("Listening");
