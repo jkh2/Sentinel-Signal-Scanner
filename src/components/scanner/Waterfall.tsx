@@ -16,11 +16,15 @@ export function Waterfall({
     if (!canvas) return;
     const rows: Float32Array[] = [];
     let frame = 0;
-    const draw = () => {
+    let lastRow = 0;
+    const draw = (now: number) => {
       frame = requestAnimationFrame(draw);
       const bins = binsRef.current;
       if (!bins || bins.length < 8) return;
-      rows.push(bins);
+      // The USB ear reuses one array, so keep a copy, and only one row per 120 ms.
+      if (now - lastRow < 120) return;
+      lastRow = now;
+      rows.push(Float32Array.from(bins));
       if (rows.length > 72) rows.shift();
       const width = canvas.clientWidth;
       const height = canvas.clientHeight;

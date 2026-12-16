@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import markUrl from "@/assets/sentinel-mark.png";
+import { SpectrumValley } from "@/components/scanner/SpectrumValley";
 import { Waterfall } from "@/components/scanner/Waterfall";
 import { PartnerPanel } from "@/components/scanner/PartnerPanel";
 import { loadActivity, loadFavorites, rememberHit, saveFavorites, busyPlaces, type ActivityHit, type Favorite } from "@/lib/scanner/activity";
@@ -49,6 +50,7 @@ export function ScannerApp() {
   const [centerHz, setCenterHz] = useState(0);
   const [bandwidthHz, setBandwidthHz] = useState(0);
   const [offsetHz, setOffsetHz] = useState(0);
+  const [view, setView] = useState<"valley" | "flat">("valley");
   const [mod, setMod] = useState("nfm");
   const [smeter, setSmeter] = useState(Number.NEGATIVE_INFINITY);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
@@ -481,7 +483,24 @@ export function ScannerApp() {
             }}
           />
 
-          <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          <div className="flex gap-2 text-sm" role="group" aria-label="Spectrum view">
+            {(["valley", "flat"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={view === item}
+                className={`min-h-9 rounded-lg border px-3 ${view === item ? "border-gold text-gold" : "border-muted/30 text-muted"}`}
+                onClick={() => setView(item)}
+              >
+                {item === "valley" ? "Valley" : "Flat"}
+              </button>
+            ))}
+          </div>
+          {view === "valley" ? (
+            <SpectrumValley binsRef={binsRef} centerHz={centerHz} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          ) : (
+            <Waterfall binsRef={binsRef} bandwidthHz={bandwidthHz} offsetHz={offsetHz} />
+          )}
 
           {error ? <p className="rounded-xl border border-gold/50 bg-surface px-3 py-2 text-sm text-fg">{error}</p> : null}
 
