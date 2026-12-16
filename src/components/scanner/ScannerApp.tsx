@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import markUrl from "@/assets/sentinel-mark.png";
+import { ConnectGuide } from "@/components/scanner/ConnectGuide";
 import { SpectrumValley } from "@/components/scanner/SpectrumValley";
 import { TallyBoard } from "@/components/scanner/TallyBoard";
 import { Waterfall } from "@/components/scanner/Waterfall";
@@ -624,6 +625,7 @@ export function ScannerApp() {
             <button type="button" className="mt-3 min-h-11 rounded-xl bg-gold px-4 text-bg" onClick={() => void openStick()}>
               {localOn ? "Reopen USB receiver" : "Open USB receiver"}
             </button>
+            <ConnectGuide binsRef={binsRef} deviceOpen={localOn} />
           </div>
 
           <p className="text-sm text-muted">
