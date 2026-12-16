@@ -122,7 +122,7 @@ export function watchSpectrum(
 ): { state: WatchState; event: WatchEvent; hz: number; riseDb: number } {
   const step = observationStep(state.accepted, next);
   if (step.kind === "ignore") {
-    if (state.heldHz && state.accepted && nowMs - state.accepted.receivedAt > STALL_MS) {
+    if ((state.heldHz || state.pendingHz) && state.accepted && nowMs - state.accepted.receivedAt > STALL_MS) {
       return {
         state: { ...state, heldHz: 0, pendingHz: 0, pendingAt: 0, pendingRise: 0, quietSince: 0 },
         event: "stalled",
@@ -137,6 +137,16 @@ export function watchSpectrum(
     return {
       state: { ...emptyWatch(), accepted: next, baseline: found.baseline },
       event: "quiet",
+      hz: 0,
+      riseDb: 0,
+    };
+  }
+  // A gap longer than a stall breaks the chain of measurements: nothing pending
+  // or held may be confirmed or carried across it, even if no poll saw the stall.
+  if ((state.heldHz || state.pendingHz) && state.accepted && next.receivedAt - state.accepted.receivedAt > STALL_MS) {
+    return {
+      state: { ...state, accepted: next, heldHz: 0, pendingHz: 0, pendingAt: 0, pendingRise: 0, quietSince: 0 },
+      event: "stalled",
       hz: 0,
       riseDb: 0,
     };
