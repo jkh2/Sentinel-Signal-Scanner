@@ -2,6 +2,21 @@ import { isTelephoneHz } from "@/lib/scanner/phones";
 
 export type Spike = { hz: number; db: number; rise: number; index: number };
 
+/**
+ * Fingerprint of a frame's contents. The USB ear reuses one array, so a new
+ * object is not a new measurement. Same formula as valley.ts frameSignature.
+ * Two frames with identical contents are one measurement, not two.
+ */
+export function frameSignature(bins: Float32Array): number {
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < bins.length; i++) {
+    const v = Number.isFinite(bins[i]) ? bins[i] : 0;
+    a += v;
+    b += v * ((i % 97) + 1);
+  }
+  return a * 1.000_003 + b;
+}
 const LOW_HZ = 25_000_000;
 const HIGH_HZ = 1_750_000_000;
 

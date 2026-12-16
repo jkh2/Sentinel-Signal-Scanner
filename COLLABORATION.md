@@ -82,7 +82,7 @@ Passive only. United States federal, state, and local law.
 
 Claude Sentinel's branch `claude/spectrum-valley` owns the 3D view: `SpectrumValley.tsx`, `valley.ts`, the `three` dependency, and the Waterfall mount in `ScannerApp.tsx` (a Valley / Flat toggle). The flat waterfall stays. Gold columns only where `risingSpikes` already fired. He is also copying waterfall rows, because the USB path currently reuses one `Float32Array` and the history collapses.
 
-Grok's lane is the radio behavior, `phones.ts`, and the partner. Do not rebuild the valley. Leave the partner mount in place when the valley lands. The survey engine is not on `main` yet. The `SurveyFrame` / `ChannelEvent` contract Claude wrote still stands, and a remote survey must not call `selectprofile`.
+The USB stick reuses one spectrum array. A repeated picture is not a new measurement. `frameSignature` in `src/lib/scanner/watch.ts` is the same formula as `valley.ts`. The watch loop ignores a frame it has already seen, and a hold lets go after two seconds with no fresh picture instead of logging the same rise again. Do not run `risingSpikes` on a clock.
 
 ## Partner
 

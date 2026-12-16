@@ -8,7 +8,7 @@ import { NESDR_MINI_2_PLUS, RTLSDR_V4L, openNesdr, type LocalEar, type LocalMode
 import { OpenWebRx } from "@/lib/scanner/owrx";
 import { isTelephoneHz } from "@/lib/scanner/phones";
 import { RECEIVERS, type ReceiverCard } from "@/lib/scanner/receivers";
-import { centerLift, dbAt, risingSpikes } from "@/lib/scanner/watch";
+import { centerLift, dbAt, frameSignature, risingSpikes } from "@/lib/scanner/watch";
 
 type Hit = { id: number; mhz: string; db: string; where: string };
 
@@ -177,6 +177,8 @@ export function ScannerApp() {
     await wait(700);
     let heldHz = 0;
     let quietSince = 0;
+    let seenSig = Number.NaN;
+    let lastFresh = performance.now();
     while (scanRef.current) {
       const bins = binsRef.current;
       const center = centerRef.current;
@@ -185,6 +187,20 @@ export function ScannerApp() {
         await wait(200);
         continue;
       }
+      const sig = frameSignature(bins);
+      if (sig === seenSig) {
+        if (heldHz && performance.now() - lastFresh > 2_000) {
+          heldHz = 0;
+          quietSince = 0;
+          earRef.current?.setVolume(0);
+          rxRef.current?.setVolume(0);
+          setStatus("Picture stalled");
+        }
+        await wait(200);
+        continue;
+      }
+      seenSig = sig;
+      lastFresh = performance.now();
       if (heldHz) {
         const nowDb = dbAt(bins, center, bw, heldHz);
         const floor = baselineRef.current ? dbAt(baselineRef.current, center, bw, heldHz) : nowDb;
