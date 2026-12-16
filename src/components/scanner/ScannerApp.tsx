@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import markUrl from "@/assets/sentinel-mark.png";
 import { SpectrumValley } from "@/components/scanner/SpectrumValley";
+import { TallyBoard } from "@/components/scanner/TallyBoard";
 import { Waterfall } from "@/components/scanner/Waterfall";
 import { PartnerPanel } from "@/components/scanner/PartnerPanel";
 import { loadActivity, loadFavorites, rememberHit, saveFavorites, busyPlaces, type ActivityHit, type Favorite } from "@/lib/scanner/activity";
@@ -454,6 +455,24 @@ export function ScannerApp() {
         </aside>
 
         <section className="flex min-w-0 flex-col gap-4">
+          <TallyBoard
+            activity={activity}
+            ear={localOn ? "USB stick on this computer" : place ? `${name}, ${place}` : "No receiver open"}
+            onListen={(hz, called) => {
+              setHeard(called);
+              if (earRef.current) {
+                earRef.current.setFrequency(hz).catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not tune there."));
+                earRef.current.setMode(modeForHz(hz));
+                centerRef.current = hz;
+                setCenterHz(hz);
+                setOffsetHz(0);
+              } else {
+                retune(mhzText(hz));
+              }
+              setTune(mhzText(hz));
+            }}
+            onPin={(hz, called) => addFavorite(hz, called)}
+          />
           <div className="rounded-2xl border border-muted/30 bg-surface p-4">
             <p className="text-sm text-muted">
               {status}
