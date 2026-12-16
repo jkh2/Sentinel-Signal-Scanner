@@ -77,49 +77,123 @@ export type WatchState = {
   accepted: Observation | null;
   baseline: Float32Array | null;
   heldHz: number;
+  pendingHz: number;
+  pendingAt: number;
+  pendingRise: number;
+  quietSince: number;
 };
 
-export type WatchEvent = "ignore" | "stalled" | "rise" | "hold" | "release" | "quiet";
+export type WatchEvent = "ignore" | "stalled" | "candidate" | "rise" | "hold" | "release" | "quiet";
 
 const STALL_MS = 2_000;
+const CONFIRM_MS = 300;
+const RELEASE_MS = 1_200;
+
+export function emptyWatch(): WatchState {
+  return {
+    accepted: null,
+    baseline: null,
+    heldHz: 0,
+    pendingHz: 0,
+    pendingAt: 0,
+    pendingRise: 0,
+    quietSince: 0,
+  };
+}
+
+function stillUp(bins: Float32Array, centerHz: number, bandwidthHz: number, hz: number, baseline: Float32Array | null, liftDb: number) {
+  const nowDb = dbAt(bins, centerHz, bandwidthHz, hz);
+  const floor = baseline ? dbAt(baseline, centerHz, bandwidthHz, hz) : nowDb;
+  return nowDb >= floor + liftDb / 2;
+}
 
 /**
  * One decision per observation. A repeated seq is not a second key-up.
- * A new seq with the same shape stays a hold once the rise has been logged.
- * A window change drops the hold and the baseline. No rise is implied by that reset.
+ * The baseline freezes while a rise is pending or held, and a hold lets go
+ * only after the signal has stayed down for 1.2 seconds of receivedAt.
+ * A logged rise waits until a later fresh frame, at least 300 ms on, still clears.
  */
-export function watchSpectrum(state: WatchState, next: Observation, liftDb: number, nowMs: number): { state: WatchState; event: WatchEvent; hz: number } {
+export function watchSpectrum(
+  state: WatchState,
+  next: Observation,
+  liftDb: number,
+  nowMs: number,
+): { state: WatchState; event: WatchEvent; hz: number; riseDb: number } {
   const step = observationStep(state.accepted, next);
   if (step.kind === "ignore") {
     if (state.heldHz && state.accepted && nowMs - state.accepted.receivedAt > STALL_MS) {
-      return { state: { ...state, heldHz: 0 }, event: "stalled", hz: 0 };
+      return {
+        state: { ...state, heldHz: 0, pendingHz: 0, pendingAt: 0, pendingRise: 0, quietSince: 0 },
+        event: "stalled",
+        hz: 0,
+        riseDb: 0,
+      };
     }
-    return { state, event: "ignore", hz: state.heldHz };
+    return { state, event: "ignore", hz: state.heldHz, riseDb: 0 };
   }
-  const baseline = step.kind === "reset" ? null : state.baseline;
-  const heldHz = step.kind === "reset" ? 0 : state.heldHz;
-  const found = risingSpikes(next.bins, baseline, next.centerHz, next.bandwidthHz, liftDb);
-  const hz = found.spikes[0]?.hz ?? 0;
-  const near = heldHz !== 0 && hz !== 0 && Math.abs(hz - heldHz) < 12_500;
-  let event: WatchEvent = "quiet";
-  let nextHeld = heldHz;
-  if (hz && heldHz === 0) {
-    event = "rise";
-    nextHeld = hz;
-  } else if (hz && near) {
-    event = "hold";
-  } else if (hz && heldHz) {
-    event = "rise";
-    nextHeld = hz;
-  } else if (heldHz) {
-    const nowDb = dbAt(next.bins, next.centerHz, next.bandwidthHz, heldHz);
-    const floor = dbAt(found.baseline, next.centerHz, next.bandwidthHz, heldHz);
-    if (nowDb < floor + liftDb / 2) {
-      event = "release";
-      nextHeld = 0;
-    } else {
-      event = "hold";
+  if (step.kind === "reset") {
+    const found = risingSpikes(next.bins, null, next.centerHz, next.bandwidthHz, liftDb);
+    return {
+      state: { ...emptyWatch(), accepted: next, baseline: found.baseline },
+      event: "quiet",
+      hz: 0,
+      riseDb: 0,
+    };
+  }
+  if (state.heldHz) {
+    const hot = stillUp(next.bins, next.centerHz, next.bandwidthHz, state.heldHz, state.baseline, liftDb);
+    if (hot) {
+      return { state: { ...state, accepted: next, quietSince: 0 }, event: "hold", hz: state.heldHz, riseDb: 0 };
     }
+    const quietSince = state.quietSince || next.receivedAt;
+    if (next.receivedAt - quietSince >= RELEASE_MS) {
+      return {
+        state: { ...state, accepted: next, heldHz: 0, quietSince: 0 },
+        event: "release",
+        hz: 0,
+        riseDb: 0,
+      };
+    }
+    return { state: { ...state, accepted: next, quietSince }, event: "hold", hz: state.heldHz, riseDb: 0 };
   }
-  return { state: { accepted: next, baseline: found.baseline, heldHz: nextHeld }, event, hz: nextHeld };
+  if (state.pendingHz) {
+    const still = stillUp(next.bins, next.centerHz, next.bandwidthHz, state.pendingHz, state.baseline, liftDb);
+    if (!still) {
+      return {
+        state: { ...state, accepted: next, pendingHz: 0, pendingAt: 0, pendingRise: 0 },
+        event: "quiet",
+        hz: 0,
+        riseDb: 0,
+      };
+    }
+    if (next.receivedAt - state.pendingAt >= CONFIRM_MS) {
+      const hz = state.pendingHz;
+      const riseDb = state.pendingRise;
+      return {
+        state: { ...state, accepted: next, heldHz: hz, pendingHz: 0, pendingAt: 0, pendingRise: 0, quietSince: 0 },
+        event: "rise",
+        hz,
+        riseDb,
+      };
+    }
+    return { state: { ...state, accepted: next }, event: "candidate", hz: state.pendingHz, riseDb: 0 };
+  }
+  const found = risingSpikes(next.bins, state.baseline, next.centerHz, next.bandwidthHz, liftDb);
+  const spike = found.spikes[0];
+  if (!spike) {
+    return { state: { ...state, accepted: next, baseline: found.baseline }, event: "quiet", hz: 0, riseDb: 0 };
+  }
+  return {
+    state: {
+      ...state,
+      accepted: next,
+      baseline: found.baseline,
+      pendingHz: spike.hz,
+      pendingAt: next.receivedAt,
+      pendingRise: spike.rise,
+    },
+    event: "candidate",
+    hz: spike.hz,
+    riseDb: 0,
+  };
 }

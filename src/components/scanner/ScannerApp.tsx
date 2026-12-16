@@ -12,7 +12,7 @@ import { NESDR_MINI_2_PLUS, RTLSDR_V4L, openNesdr, type LocalEar, type LocalMode
 import { OpenWebRx } from "@/lib/scanner/owrx";
 import { isTelephoneHz } from "@/lib/scanner/phones";
 import { RECEIVERS, type ReceiverCard } from "@/lib/scanner/receivers";
-import { centerLift, watchSpectrum, type WatchState } from "@/lib/scanner/watch";
+import { centerLift, emptyWatch, watchSpectrum, type WatchState } from "@/lib/scanner/watch";
 import type { Observation } from "@/lib/scanner/observation";
 
 type Hit = { id: number; mhz: string; db: string; where: string };
@@ -199,7 +199,7 @@ export function ScannerApp() {
     earRef.current?.setVolume(0);
     rxRef.current?.setVolume(0);
     await wait(700);
-    let cursor: WatchState = { accepted: null, baseline: null, heldHz: 0 };
+    let cursor: WatchState = emptyWatch();
     while (scanRef.current) {
       const next = obsRef.current;
       if (!next) {
@@ -228,11 +228,6 @@ export function ScannerApp() {
         await wait(200);
         continue;
       }
-      if (result.event !== "rise") {
-        setStatus("Listening");
-        await wait(200);
-        continue;
-      }
       const center = next.centerHz;
       const mode = modeForHz(result.hz);
       const offset = result.hz - center;
@@ -247,8 +242,10 @@ export function ScannerApp() {
       setOffsetHz(offset);
       setMod(mode);
       setCenterHz(center);
-      logStop(result.hz, liftRef.current, earRef.current ? "This antenna" : (rxRef.current?.name ?? "Remote"));
-      setStatus("Listening");
+      if (result.event === "rise") {
+        logStop(result.hz, result.riseDb, earRef.current ? "This antenna" : (rxRef.current?.name ?? "Remote"));
+        setStatus("Listening");
+      }
       await wait(200);
     }
     setScanning(false);
