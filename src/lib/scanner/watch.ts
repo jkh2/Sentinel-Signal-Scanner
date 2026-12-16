@@ -208,3 +208,16 @@ export function watchSpectrum(
     riseDb: 0,
   };
 }
+
+/**
+ * What the speaker should do after a watch event. Tune and unmute only when the
+ * target changes; mute whenever nothing is pending or held, so a rejected
+ * candidate goes quiet and a hold does not retune on every poll.
+ */
+export function earStep(tunedHz: number, event: WatchEvent, hz: number): { tune: boolean; mute: boolean; tunedHz: number } {
+  if (event === "ignore") return { tune: false, mute: false, tunedHz };
+  const live = (event === "candidate" || event === "rise" || event === "hold") && hz !== 0;
+  if (!live) return { tune: false, mute: tunedHz !== 0, tunedHz: 0 };
+  if (hz === tunedHz) return { tune: false, mute: false, tunedHz };
+  return { tune: true, mute: false, tunedHz: hz };
+}

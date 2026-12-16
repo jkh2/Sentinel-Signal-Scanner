@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createObservation, type Observation } from "./observation.ts";
-import { dbAt, emptyWatch, risingSpikes, watchSpectrum, type WatchState } from "./watch.ts";
+import { dbAt, earStep, emptyWatch, risingSpikes, watchSpectrum, type WatchState } from "./watch.ts";
 
 const quiet = () => new Float32Array(64).fill(-100);
 
@@ -205,4 +205,24 @@ test("no candidate is confirmed across a long gap even when nothing polled durin
   state = watchSpectrum(state, obs(5, peak(), 600), 10, 600).state;
   const result = watchSpectrum(state, obs(6, peak(), 10_600), 10, 10_600);
   assert.notEqual(result.event, "rise");
+});
+
+test("the ear tunes once per target, stays put through a hold, and mutes when a candidate is rejected", () => {
+  let tuned = 0;
+  const steps: string[] = [];
+  for (const [event, hz] of [
+    ["candidate", 146_940_000],
+    ["quiet", 0],
+    ["candidate", 146_940_000],
+    ["rise", 146_940_000],
+    ["hold", 146_940_000],
+    ["ignore", 146_940_000],
+    ["hold", 146_940_000],
+    ["release", 0],
+  ] as const) {
+    const step = earStep(tuned, event, hz);
+    tuned = step.tunedHz;
+    steps.push(step.tune ? "tune" : step.mute ? "mute" : "-");
+  }
+  assert.deepEqual(steps, ["tune", "mute", "tune", "-", "-", "-", "-", "mute"]);
 });
