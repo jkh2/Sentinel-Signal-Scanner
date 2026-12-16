@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import markUrl from "@/assets/sentinel-mark.png";
+import { OfflineStatus } from "@/components/scanner/OfflineStatus";
 import { ConnectGuide } from "@/components/scanner/ConnectGuide";
 import { SpectrumValley } from "@/components/scanner/SpectrumValley";
 import { TallyBoard } from "@/components/scanner/TallyBoard";
@@ -61,6 +62,17 @@ export function ScannerApp() {
   const [hits, setHits] = useState<Hit[]>([]);
   const [tune, setTune] = useState("162.4750");
   const [localMode, setLocalMode] = useState<LocalMode>("nfm");
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const sync = () => setOffline(!navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
   const [localOn, setLocalOn] = useState(false);
   const [lift, setLift] = useState(10);
   const [favorites, setFavorites] = useState<Favorite[]>([]);
@@ -443,19 +455,21 @@ export function ScannerApp() {
           <p className="text-sm text-muted">Live air from a remote receiver, or from a USB stick on this computer.</p>
         </div>
       </header>
+      <OfflineStatus offline={offline} />
 
       <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside className="flex flex-col gap-3 rounded-2xl border border-muted/30 bg-surface p-4">
+        <aside className={`flex flex-col gap-3 rounded-2xl border border-muted/30 bg-surface p-4 ${offline ? "max-lg:hidden" : ""}`}>
           <h2 className="text-xs tracking-widest text-gold">REMOTE RECEIVERS</h2>
           {RECEIVERS.map((item) => (
             <button
               key={item.id}
+              disabled={offline}
               type="button"
               onClick={() => {
                 setReceiverId(item.id);
                 void listen(item);
               }}
-              className={`min-h-11 rounded-xl border px-3 py-2 text-left ${
+              className={`min-h-11 rounded-xl border px-3 py-2 text-left disabled:opacity-50 ${
                 item.id === card.id ? "border-gold bg-bg" : "border-muted/30"
               }`}
             >
@@ -465,10 +479,16 @@ export function ScannerApp() {
               </span>
             </button>
           ))}
-          <a href={card.page} className="text-sm text-gold underline" target="_blank" rel="noreferrer">
-            Open {card.name} in its own page
-          </a>
-          <p className="text-sm text-muted">You hear their antenna. Disconnect when you leave. One listener slot.</p>
+          {offline ? (
+            <p className="text-sm text-muted">Connect to the internet to use remote receivers.</p>
+          ) : (
+            <>
+              <a href={card.page} className="text-sm text-gold underline" target="_blank" rel="noreferrer">
+                Open {card.name} in its own page
+              </a>
+              <p className="text-sm text-muted">You hear their antenna. Disconnect when you leave. One listener slot.</p>
+            </>
+          )}
         </aside>
 
         <section className="flex min-w-0 flex-col gap-4">
@@ -507,6 +527,7 @@ export function ScannerApp() {
           </div>
 
           <PartnerPanel
+            offline={offline}
             heardAt={activity[0]?.t ?? 0}
             picture={{
               status,
@@ -632,7 +653,7 @@ export function ScannerApp() {
           ) : null}
 
           <div className="rounded-2xl border border-muted/30 bg-surface p-4">
-            <h2 className="text-xs tracking-widest text-gold">USB RECEIVER</h2>
+            <h2 id="usb-receiver" tabIndex={-1} className="text-xs tracking-widest text-gold">USB RECEIVER</h2>
             <p className="mt-2 text-sm text-fg">{NESDR_MINI_2_PLUS.name}, or {RTLSDR_V4L.name} with the R828S tuner.</p>
             <p className="mt-1 text-sm text-muted">
               Both are receive-only RTL2832U sticks. Plug one in, then open it from Chrome or Edge. This preview frame cannot see USB.

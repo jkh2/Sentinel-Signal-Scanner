@@ -10,6 +10,16 @@ A USB stick on this computer hears the antenna plugged into it. Samples stay in 
 
 Open the published app in Chrome or Edge on a computer. The live preview frame cannot see USB devices.
 
+## Prepare for an outage
+
+1. While online, open the production site at its root (`/`) in a regular Chrome or Edge tab over HTTPS. Wait for **Console saved on this device**. Bookmark that address or install from the browser menu.
+2. Test the USB stick, driver and antenna before you need them. For local commentary, have Ollama running with a model already downloaded, choose **This computer** and check the connection.
+3. Close the browser, disconnect from the internet and reopen the same site in the same browser profile. Try **USB setup**. Remote stations and OpenRouter need internet. The browser's offline indicator is a hint and can miss outages on a connected LAN.
+
+The saved copy includes the console, fonts and Valley renderer. The worker only caches the public page and its build files. It never saves radio traffic, model requests or API responses. Clearing site data or browser storage eviction can remove the copy. Reopen online to restore it. After an update, close all scanner tabs and windows to let the new version take over.
+
+For a local check, run `npm run build` and `npm run preview`, visit the preview root on localhost, then stop the server before step 3. The development server skips offline registration.
+
 ## Nooelec NESDR Mini 2+
 
 Receive-only USB software-defined radio. The tuner is a Rafael Micro R820T2. The analog-to-digital chip is a Realtek RTL2832U. A 0.5 ppm temperature-compensated oscillator keeps the dial closer to the frequency you asked for. The antenna connector is MCX. Nooelec rates it at about 25 MHz to 1750 MHz, which is the scanner range this app was built for. It does not transmit.
