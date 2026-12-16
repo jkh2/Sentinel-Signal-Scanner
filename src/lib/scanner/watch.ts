@@ -1,4 +1,5 @@
-import { isTelephoneHz } from "@/lib/scanner/phones";
+import { isTelephoneHz } from "./phones.ts";
+import { observationStep, type Observation } from "./observation.ts";
 
 export type Spike = { hz: number; db: number; rise: number; index: number };
 
@@ -56,7 +57,8 @@ export function risingSpikes(
 
 export function dbAt(bins: Float32Array, centerHz: number, bandwidthHz: number, hz: number) {
   if (!bins.length || bandwidthHz <= 0) return Number.NEGATIVE_INFINITY;
-  const index = Math.round(((hz - (centerHz - bandwidthHz / 2)) / bandwidthHz) * bins.length);
+  // Bin i covers [i, i + 1) of the window; risingSpikes reports its center (i + 0.5). Floor, not round.
+  const index = Math.floor(((hz - (centerHz - bandwidthHz / 2)) / bandwidthHz) * bins.length);
   const clamped = Math.max(0, Math.min(bins.length - 1, index));
   return bins[clamped];
 }
@@ -70,4 +72,129 @@ export function centerLift(bins: Float32Array, halfBins = 6) {
   const sorted = Array.from(bins).sort((a, b) => a - b);
   const median = sorted[sorted.length >> 1];
   return peak - median;
+}
+
+export type WatchState = {
+  accepted: Observation | null;
+  baseline: Float32Array | null;
+  heldHz: number;
+  pendingHz: number;
+  pendingAt: number;
+  pendingRise: number;
+  quietSince: number;
+};
+
+export type WatchEvent = "ignore" | "stalled" | "candidate" | "rise" | "hold" | "release" | "quiet";
+
+const STALL_MS = 2_000;
+const CONFIRM_MS = 300;
+const RELEASE_MS = 1_200;
+
+export function emptyWatch(): WatchState {
+  return {
+    accepted: null,
+    baseline: null,
+    heldHz: 0,
+    pendingHz: 0,
+    pendingAt: 0,
+    pendingRise: 0,
+    quietSince: 0,
+  };
+}
+
+function stillUp(bins: Float32Array, centerHz: number, bandwidthHz: number, hz: number, baseline: Float32Array | null, liftDb: number) {
+  const nowDb = dbAt(bins, centerHz, bandwidthHz, hz);
+  const floor = baseline ? dbAt(baseline, centerHz, bandwidthHz, hz) : nowDb;
+  return nowDb >= floor + liftDb / 2;
+}
+
+/**
+ * One decision per observation. A repeated seq is not a second key-up.
+ * The baseline freezes while a rise is pending or held, and a hold lets go
+ * only after the signal has stayed down for 1.2 seconds of receivedAt.
+ * A logged rise waits until a later fresh frame, at least 300 ms on, still clears.
+ */
+export function watchSpectrum(
+  state: WatchState,
+  next: Observation,
+  liftDb: number,
+  nowMs: number,
+): { state: WatchState; event: WatchEvent; hz: number; riseDb: number } {
+  const step = observationStep(state.accepted, next);
+  if (step.kind === "ignore") {
+    if (state.heldHz && state.accepted && nowMs - state.accepted.receivedAt > STALL_MS) {
+      return {
+        state: { ...state, heldHz: 0, pendingHz: 0, pendingAt: 0, pendingRise: 0, quietSince: 0 },
+        event: "stalled",
+        hz: 0,
+        riseDb: 0,
+      };
+    }
+    return { state, event: "ignore", hz: state.heldHz, riseDb: 0 };
+  }
+  if (step.kind === "reset") {
+    const found = risingSpikes(next.bins, null, next.centerHz, next.bandwidthHz, liftDb);
+    return {
+      state: { ...emptyWatch(), accepted: next, baseline: found.baseline },
+      event: "quiet",
+      hz: 0,
+      riseDb: 0,
+    };
+  }
+  if (state.heldHz) {
+    const hot = stillUp(next.bins, next.centerHz, next.bandwidthHz, state.heldHz, state.baseline, liftDb);
+    if (hot) {
+      return { state: { ...state, accepted: next, quietSince: 0 }, event: "hold", hz: state.heldHz, riseDb: 0 };
+    }
+    const quietSince = state.quietSince || next.receivedAt;
+    if (next.receivedAt - quietSince >= RELEASE_MS) {
+      return {
+        state: { ...state, accepted: next, heldHz: 0, quietSince: 0 },
+        event: "release",
+        hz: 0,
+        riseDb: 0,
+      };
+    }
+    return { state: { ...state, accepted: next, quietSince }, event: "hold", hz: state.heldHz, riseDb: 0 };
+  }
+  if (state.pendingHz) {
+    const still = stillUp(next.bins, next.centerHz, next.bandwidthHz, state.pendingHz, state.baseline, liftDb);
+    if (!still) {
+      return {
+        state: { ...state, accepted: next, pendingHz: 0, pendingAt: 0, pendingRise: 0 },
+        event: "quiet",
+        hz: 0,
+        riseDb: 0,
+      };
+    }
+    if (next.receivedAt - state.pendingAt >= CONFIRM_MS) {
+      const hz = state.pendingHz;
+      const riseDb = state.pendingRise;
+      return {
+        state: { ...state, accepted: next, heldHz: hz, pendingHz: 0, pendingAt: 0, pendingRise: 0, quietSince: 0 },
+        event: "rise",
+        hz,
+        riseDb,
+      };
+    }
+    return { state: { ...state, accepted: next }, event: "candidate", hz: state.pendingHz, riseDb: 0 };
+  }
+  const found = risingSpikes(next.bins, state.baseline, next.centerHz, next.bandwidthHz, liftDb);
+  const spike = found.spikes[0];
+  if (!spike) {
+    return { state: { ...state, accepted: next, baseline: found.baseline }, event: "quiet", hz: 0, riseDb: 0 };
+  }
+  return {
+    state: {
+      ...state,
+      accepted: next,
+      baseline: found.baseline,
+      pendingHz: spike.hz,
+      pendingAt: next.receivedAt,
+      pendingRise: spike.rise,
+    },
+    event: "candidate",
+    hz: spike.hz,
+    riseDb: 0,
+  };
 }

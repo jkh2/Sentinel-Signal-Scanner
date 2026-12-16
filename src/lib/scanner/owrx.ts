@@ -1,4 +1,6 @@
 import { ImaAdpcm } from "@/lib/scanner/adpcm";
+import { onRemoteFft, type RemoteFeed } from "@/lib/scanner/feeds";
+import type { Observation } from "@/lib/scanner/observation";
 
 export type OwrxProfile = { id: string; name: string };
 
@@ -54,7 +56,9 @@ export class OpenWebRx {
 
   onChange: (() => void) | null = null;
   onFft: ((bins: Float32Array) => void) | null = null;
+  onObservation: ((observation: Observation) => void) | null = null;
   onError: ((message: string) => void) | null = null;
+  private feed: RemoteFeed = { streamId: "remote-closed", seq: 0 };
 
   get tunedHz() {
     return this.centerHz + this.offsetHz;
@@ -64,6 +68,7 @@ export class OpenWebRx {
     this.shutdown();
     this.closed = false;
     this.dspOn = false;
+    this.feed = { streamId: `remote-${Math.random().toString(36).slice(2, 10)}`, seq: 0 };
     this.ensureAudio();
     const ws = new WebSocket(url);
     this.ws = ws;
@@ -238,7 +243,18 @@ export class OpenWebRx {
       bins = new Float32Array(n);
       for (let i = 0; i < n; i++) bins[i] = pcm[i + 10] / 100;
     }
-    if (bins.length > 8) this.onFft?.(bins);
+    if (bins.length > 8) {
+      const published = onRemoteFft(this.feed, {
+        bins,
+        centerHz: this.centerHz,
+        bandwidthHz: this.bandwidthHz,
+        receivedAt: performance.now(),
+      });
+      this.feed = published.feed;
+      if (!published.observation) return;
+      this.onObservation?.(published.observation);
+      this.onFft?.(published.observation.bins);
+    }
   }
 
   private takeAudio(payload: Uint8Array) {

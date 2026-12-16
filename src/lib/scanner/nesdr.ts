@@ -1,9 +1,12 @@
-import { Radio, RtlProvider } from "@jtarrio/webrtlsdr/radio.js";
-import { RTL2832U_Provider, type RtlDevice, type RtlDeviceProvider } from "@jtarrio/webrtlsdr/rtlsdr.js";
 import { Demodulator } from "@jtarrio/signals/demod/demodulator.js";
 import { getMode } from "@jtarrio/signals/demod/modes.js";
 import { Spectrum } from "@jtarrio/signals/demod/spectrum.js";
-import { CompositeReceiver } from "@jtarrio/signals/radio/sample_receiver.js";
+import type { SampleBlock } from "@jtarrio/signals/radio/sample_block.js";
+import { CompositeReceiver, type SampleReceiver } from "@jtarrio/signals/radio/sample_receiver.js";
+import { Radio, RtlProvider } from "@jtarrio/webrtlsdr/radio.js";
+import { RTL2832U_Provider, type RtlDevice, type RtlDeviceProvider } from "@jtarrio/webrtlsdr/rtlsdr.js";
+import { onUsbSamples, openUsbFeed, retuneUsbFeed, type UsbFeed } from "@/lib/scanner/feeds";
+import type { Observation } from "@/lib/scanner/observation";
 import { isTelephoneHz } from "@/lib/scanner/phones";
 
 /** Nooelec NESDR Mini 2+. Receive-only: RTL2832U + R820T2, 0.5 ppm TCXO, MCX antenna. About 25 MHz–1.75 GHz. */
@@ -45,6 +48,7 @@ export type LocalEar = {
   setVolume: (volume: number) => void;
   stop: () => Promise<void>;
   onSpectrum: ((bins: Float32Array, centerHz: number) => void) | null;
+  onObservation: ((observation: Observation) => void) | null;
 };
 
 const SAMPLE_RATE = 1_024_000;
@@ -53,6 +57,16 @@ function shift(source: Float32Array, into: Float32Array) {
   const half = source.length >> 1;
   into.set(source.subarray(half), 0);
   into.set(source.subarray(0, half), half);
+}
+
+class BlockTap implements SampleReceiver {
+  samples = 0;
+  frequency = 0;
+  setSampleRate() {}
+  receiveSamples(block: SampleBlock) {
+    this.samples += block.I.length;
+    this.frequency = block.frequency;
+  }
 }
 
 /**
@@ -68,6 +82,7 @@ export function openNesdr(hz: number, mode: LocalMode): LocalEar {
     setVolume: () => {},
     stop: async () => {},
     onSpectrum: null,
+    onObservation: null,
   };
   if (typeof navigator === "undefined" || !("usb" in navigator)) {
     ear.ready = Promise.reject(new Error("This browser has no WebUSB. Use Chrome or Edge on a computer."));
@@ -77,11 +92,14 @@ export function openNesdr(hz: number, mode: LocalMode): LocalEar {
   const devicePromise = new RTL2832U_Provider().get();
   const demod = new Demodulator();
   const spectrum = new Spectrum(1024);
-  const radio = new Radio(new RtlProvider(new HeldDevice(devicePromise)), CompositeReceiver.of(demod, spectrum));
+  const tap = new BlockTap();
+  const radio = new Radio(new RtlProvider(new HeldDevice(devicePromise)), CompositeReceiver.of(demod, spectrum, tap));
   demod.setMode(getMode(MODE_NAME[mode]));
   demod.setVolume(0.85);
   const raw = new Float32Array(1024);
   const shifted = new Float32Array(1024);
+  let feed: UsbFeed = openUsbFeed(`usb-${Math.random().toString(36).slice(2, 10)}`, hz);
+  let seen = 0;
   let timer = 0;
   let startError: unknown;
   radio.addEventListener("error", (event) => {
@@ -99,14 +117,23 @@ export function openNesdr(hz: number, mode: LocalMode): LocalEar {
       throw new Error(message);
     }
     timer = window.setInterval(() => {
+      const samples = tap.samples;
+      const fresh = samples - seen;
+      seen = samples;
+      if (fresh <= 0) return;
       spectrum.getSpectrum(raw);
       shift(raw, shifted);
-      ear.onSpectrum?.(shifted, radio.getFrequency());
+      const published = onUsbSamples(feed, fresh, tap.frequency, shifted, performance.now());
+      feed = published.feed;
+      if (!published.observation) return;
+      ear.onObservation?.(published.observation);
+      ear.onSpectrum?.(published.observation.bins, published.observation.centerHz);
     }, 120);
   })();
   ear.setFrequency = async (next) => {
     assertTune(next);
     demod.setFrequencyOffset(0);
+    feed = retuneUsbFeed(feed, next);
     await radio.setFrequency(next);
   };
   ear.setOffset = (offset) => {
